@@ -9,6 +9,8 @@ Haas-ja-v1.0（日本語音声認識）を Mac の中で動かす、メニュー
 - 話している間は、約 3 秒ごとに「文の頭からそこまで」をまとめて認識して表示を固定し、末尾だけを 0.2 秒ごとに更新します。文が終わる（息継ぎ）と、その文全体を認識し直して確定します
 - 最後に **「送信して」** と言うと、話し終えた時点で入力して Return まで押します
 - 辞書（固有名詞の表記と読み）を Haas のカスタム語彙として使い、認識を強めます
+- 話し始めに最前面のウインドウの文字を Mac の中で読み取り（OCR）、そこにある固有名詞などを認識で出やすくします（画像も文字も保存・送信しません。設定でオフにできます）
+- 入力はキー入力で打ち込みます（クリップボードを使わない）。設定で貼り付け（⌘V）にも切り替えられます
 - 音声・動画ファイルを入れると文字起こし（テキスト / 時刻付き / SRT）
 - AI 整形（任意）：ChatGPT でログインしてサブスク枠を使う
 
@@ -38,13 +40,15 @@ OilVoice は Apple の開発者署名・公証をしていないため、初め�
 
 1. **アクセシビリティを許可**：設定画面が開くので「許可する…」→「システム設定 › プライバシーとセキュリティ › アクセシビリティ」で OilVoice をオン
 2. **マイクを許可**：確認が出たら「許可」
+   - **画面収録を許可**（任意）：確認が出たら許可し、メニューバーの波形アイコン ›「OilVoice を再起動」で起動し直す。画面の文字を手がかりにするのに使います
 3. **モデルのダウンロードを待つ**（約 0.35 GB、初回だけ）。メニューバーの波形アイコンに「準備完了」と出れば使えます
 4. 入力欄で **Space を 2 回** → 話す → **Return** で入力
 
 新しい版が出ると、アプリが知らせます（1 日 1 回 GitHub のリリースを確認）。「今すぐ更新」を押すと、ダウンロードして入れ替え、起動し直します。メニューバーの「アップデートを確認…」からも確かめられます。設定・辞書・モデル・許可はそのまま引き継がれます。
 ダウンロードしたものは、SHA-256 とアプリの署名（バンドル ID）を確かめてから入れ替えます。自動の確認は「設定 › 一般 › アップデート」で止められます。
 
-> 0.2.0 以前の版には更新機能がないので、0.3.0 へは DMG から上書きしてください。リリースには `OilVoice-<版>-macos-arm64.zip` と `SHA256SUMS.txt` を必ず載せます（アプリはこの 2 つを使って更新します）。
+> 0.2.0 以前の版には更新機能がないので、0.3.0 へは DMG から上書きしてください。
+> 0.3.x から次の版へは、バンドル ID が変わった（`io.github.hirykawa.oilvoice`）ため自動更新できません。DMG から上書きしてください。設定は引き継がれないので、辞書は入れ替える前に「設定 › 辞書 › ファイルに書き出す」で保存し、新しい版で読み込んでください。アクセシビリティ・マイクの許可と ChatGPT のログインもやり直しが必要です（システム設定に古い「OilVoice」が残っていたら削除してかまいません）。リリースには `OilVoice-<版>-macos-arm64.zip` と `SHA256SUMS.txt` を必ず載せます（アプリはこの 2 つを使って更新します）。
 
 ## 構成
 
@@ -56,7 +60,8 @@ OilVoice は Apple の開発者署名・公証をしていないため、初め�
 | リアルタイム表示 | 約 3 秒ごとに静かな瞬間で区切り、文の頭からそこまでを認識して固定。区切りより後ろ（末尾）だけを 0.2 秒ごとに認識し直して薄い文字で表示。Silero VAD が息継ぎを見つけたら（または 25 秒を超えたら）その文全体を認識し直して確定 |
 | 小さいマイク対策 | 自動ゲイン（最大 80 倍）。覚えた声の大きさで、録音開始の瞬間から適切な増幅率にする |
 | マイク | 入力している間だけ開き、終わったら閉じる |
-| 入力 | クリップボード経由の ⌘V（元のクリップボードは戻す） |
+| 入力 | 文字を載せたキーイベントで打ち込む（日本語入力がオンなら、その間だけ英字の入力ソースに切り替える）。設定で、クリップボード経由の ⌘V（入ったかを確かめ、だめならアクセシビリティで書き込む）にも切り替えられる |
+| 画面の手がかり | ScreenCaptureKit で最前面のウインドウを撮り、Vision で OCR。カタカナ語・英数字の語・漢字の語（macOS の辞書で読みを付ける）を最大 60 語、その入力の間だけ語彙に足す |
 
 M5 で 10 秒前後の発話が 0.04 秒ほどで認識できるモデルなので、確定してから入力までほぼ待ちません。
 
@@ -135,14 +140,14 @@ make distclean && make
 # 削除
 rm -rf /Applications/OilVoice.app build
 rm -rf ~/Library/Application\ Support/OilVoice   # モデル
-defaults delete jp.contrea.oilvoice               # 設定（開発版は jp.contrea.oilvoice.dev）
+defaults delete io.github.hirykawa.oilvoice               # 設定（開発版は io.github.hirykawa.oilvoice.dev）
 ```
 
 ### うまく動かないとき
 
 | 症状 | 確認すること |
 |---|---|
-| Space 2 回でパネルが出ない | アクセシビリティで OilVoice がオンか。オンなのに反応しなければ、一度オフ→オンにするか `tccutil reset Accessibility jp.contrea.oilvoice` で許可をやり直す |
+| Space 2 回でパネルが出ない | アクセシビリティで OilVoice がオンか。オンなのに反応しなければ、一度オフ→オンにするか `tccutil reset Accessibility io.github.hirykawa.oilvoice` で許可をやり直す |
 | パネルは出るが文字が出ない | 「システム設定 › プライバシーとセキュリティ › マイク」で OilVoice がオンか。ログ（下記）の `peakRMS` が 0 のままならマイクに音が届いていない |
 | 「モデルを準備中です」と出る | ダウンロード中か失敗。設定 › モデル で状態を確認し、失敗なら「再試行」 |
 | パネルが入力欄から離れた場所に出る | アプリがカーソル位置を公開していない（ターミナルや一部の Electron アプリ）。その場合はマウスのある画面の下部に出る |
@@ -151,7 +156,7 @@ defaults delete jp.contrea.oilvoice               # 設定（開発版は jp.con
 
 動作の詳細は `~/Library/Logs/OilVoice.log` に出ます（`tail -f ~/Library/Logs/OilVoice.log` で見ながら試せます）。
 
-> 署名は ad-hoc ですが、指定要件をバンドル ID（`jp.contrea.oilvoice`）にしているので、ビルドし直してもアクセシビリティの許可は残ります。
+> 署名は ad-hoc ですが、指定要件をバンドル ID（`io.github.hirykawa.oilvoice`）にしているので、ビルドし直してもアクセシビリティの許可は残ります。
 > 開発者証明書があれば `CODESIGN_IDENTITY="Developer ID Application: ..." make release` で署名できます。
 
 ### 開発版と製品版
@@ -162,14 +167,14 @@ defaults delete jp.contrea.oilvoice               # 設定（開発版は jp.con
 |---|---|---|
 | 作り方 | `make release`（`make install` で /Applications へ） | `make` / `make run` |
 | アプリ | `build/OilVoice.app` | `build/OilVoice Dev.app`（メニューバーに「Dev」と出る） |
-| バンドル ID | `jp.contrea.oilvoice` | `jp.contrea.oilvoice.dev` |
+| バンドル ID | `io.github.hirykawa.oilvoice` | `io.github.hirykawa.oilvoice.dev` |
 | 設定・キーチェーン・許可 | 製品版のもの | 開発版だけのもの（初回にアクセシビリティとマイクの許可が要る） |
 | ログ | `~/Library/Logs/OilVoice.log` | `~/Library/Logs/OilVoice-Dev.log` |
 | 自動アップデート | する | しない |
 
 モデル（`~/Library/Application Support/OilVoice/Models/`）は共通なので、ダウンロードは 1 回で済みます。
 両方を同時に動かすときは、開発版のショートカットを製品版と別のキーにしてください（同じだと両方が反応します）。
-製品版の設定を開発版にコピーするには `defaults export jp.contrea.oilvoice - | defaults import jp.contrea.oilvoice.dev -` を実行します。
+製品版の設定を開発版にコピーするには `defaults export io.github.hirykawa.oilvoice - | defaults import io.github.hirykawa.oilvoice.dev -` を実行します。
 
 ### リリースを作る
 

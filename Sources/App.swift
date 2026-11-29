@@ -5,6 +5,7 @@ import SwiftUI
 @main
 enum Main {
     static func main() {
+        if let p = ProcessInfo.processInfo.environment["OILVOICE_SCREEN_DUMP"] { ScreenContext.dump(path: p) }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
@@ -65,6 +66,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             openSettings()
         }
         Task { _ = await AudioRecorder.requestPermission() }
+        // 画面の文字を手がかりにする（既定でオン）：画面収録の許可を一度だけ尋ねる。断られたら、設定画面から許可できる
+        if AppSettings.shared.useScreenContext, ProcessInfo.processInfo.environment["OILVOICE_FEED"] == nil,
+           !ScreenContext.hasPermission, !UserDefaults.standard.bool(forKey: "screenCapturePrompted") {
+            UserDefaults.standard.set(true, forKey: "screenCapturePrompted")
+            CGRequestScreenCaptureAccess()
+        }
 
         prepareModel()
         MainActor.assumeIsolated { Updater.shared.start() }
@@ -149,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(item("アップデートを確認…", #selector(checkForUpdates)))
         }
         menu.addItem(item("設定…", #selector(openSettings), key: ","))
+        menu.addItem(item("\(AppInfo.name) を再起動", #selector(relaunch)))
         menu.addItem(item("\(AppInfo.name) を終了", #selector(quit), key: "q"))
     }
 
@@ -224,4 +232,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
+
+    /// 終了を待ってから起動し直す（画面収録などの許可は、起動し直すまで効かない）
+    @objc private func relaunch() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; open \"$1\"",
+                       String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+        do { try p.run() } catch { DebugLog.log("relaunch failed: \(error.localizedDescription)"); return }
+        DebugLog.log("relaunch")
+        AppSettings.shared.save()
+        NSApp.terminate(nil)
+    }
 }

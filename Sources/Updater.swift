@@ -9,7 +9,7 @@ final class Updater: ObservableObject {
     static let shared = Updater()
     nonisolated static let repo = "hirykawa/oilvoice"
     /// リリースの zip は製品版なので、開発版から確かめるときも製品版の ID で見る
-    nonisolated static let bundleID = "jp.contrea.oilvoice"
+    nonisolated static let bundleID = AppInfo.releaseBundleID
 
     struct Release {
         let version: String

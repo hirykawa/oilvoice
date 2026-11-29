@@ -62,6 +62,9 @@ final class DictationController: ObservableObject {
             return
         }
         DebugLog.log("start")
+        if settings.useScreenContext, ProcessInfo.processInfo.environment["OILVOICE_FEED"] == nil {
+            collectScreenTerms()
+        }
         engine.queue.async { [self] in
             lastLoggedHalfSecond = -1
             pushed = 0
@@ -85,6 +88,23 @@ final class DictationController: ObservableObject {
         }
         timer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer!, forMode: .common)
+    }
+
+    /// 最前面のウインドウの語を拾い、届いたら以降の認識の語彙に足す（録音はその間も進める）
+    private func collectScreenTerms() {
+        let gen = generation
+        let base = keywords
+        let dictionary = settings.dictionary
+        ScreenContext.collect(limit: settings.screenContextLimit) { [weak self] terms in
+            guard let self, !terms.isEmpty else { return }
+            let merged = ScreenContext.mergeKeywords(base, terms: terms, dictionary: dictionary)
+            // 届くまでに次の入力が始まっていたら使わない（generation はメインで変わるので、メインで確かめる）
+            DispatchQueue.main.async {
+                guard gen == self.generation, self.phase != .idle else { return }
+                self.engine.queue.async { self.keywords = merged }
+            }
+            DebugLog.log("screen terms: " + (AppInfo.isDev ? terms.joined(separator: " / ") : "\(terms.count)"))
+        }
     }
 
     private func tick() {
@@ -308,7 +328,10 @@ final class DictationController: ObservableObject {
             if text.isEmpty {
                 if send { TextInserter.postKey(36, flags: []) }
             } else {
-                TextInserter.insert(text, thenPressReturn: send)
+                switch self.settings.insertMethod {
+                case .type: TextInserter.type(text, thenPressReturn: send)
+                case .paste: TextInserter.insert(text, thenPressReturn: send)
+                }
             }
             History.shared.add(text)
         }

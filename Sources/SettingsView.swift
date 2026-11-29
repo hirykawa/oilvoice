@@ -54,6 +54,7 @@ private struct GeneralTab: View {
     @ObservedObject var updater = Updater.shared
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var axTrusted = HotkeyMonitor.hasAccessibility
+    @State private var screenTrusted = ScreenContext.hasPermission
 
     var body: some View {
         Form {
@@ -71,6 +72,14 @@ private struct GeneralTab: View {
                     }
                 }
             }
+            Section("入力のしかた") {
+                Picker("入力欄への入れ方", selection: $s.insertMethod) {
+                    ForEach(InsertMethod.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.radioGroup)
+                Text("うまく入らないアプリがあるときは、もう一方を試してください。")
+                    .font(.caption).foregroundColor(.secondary)
+            }
             Section("送信") {
                 Toggle("最後に「送信して」と言ったら、入力後に Return を押して送信する", isOn: $s.autoSendEnabled)
                 TextField("送信の合図（カンマ区切り）", text: $s.autoSendPhrases)
@@ -79,6 +88,27 @@ private struct GeneralTab: View {
             Section("整形") {
                 Toggle("「えー」「あのー」などのフィラーを取り除く", isOn: $s.removeFillers)
                 Toggle("文末に必ず句点（。）を付ける", isOn: $s.addFinalPeriod)
+            }
+            Section("画面の文字を手がかりにする") {
+                Toggle("話し始めに最前面のウインドウを読み取り、そこにある語を認識で出やすくする", isOn: $s.useScreenContext)
+                    .onChange(of: s.useScreenContext) { _, on in
+                        if on, !ScreenContext.hasPermission { ScreenContext.requestPermission() }
+                        screenTrusted = ScreenContext.hasPermission
+                    }
+                if s.useScreenContext {
+                    HStack {
+                        Image(systemName: screenTrusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundColor(screenTrusted ? .green : .orange)
+                        Text(screenTrusted ? "画面収録：許可済み" : "画面収録の許可が必要です（許可したあと OilVoice を開き直してください）")
+                        Spacer()
+                        if !screenTrusted {
+                            Button("許可する…") { ScreenContext.requestPermission() }
+                        }
+                    }
+                    Stepper("足す語の上限：\(s.screenContextLimit) 語", value: $s.screenContextLimit, in: 10...200, step: 10)
+                }
+                Text("読み取った画像と文字は Mac の中だけで使い、保存も送信もしません。")
+                    .font(.caption).foregroundColor(.secondary)
             }
             Section("その他") {
                 Toggle("効果音を鳴らす", isOn: $s.playSounds)
@@ -226,8 +256,8 @@ private struct DictionaryTab: View {
             Text("固有名詞や専門用語を登録すると、認識しやすくなり、その表記で入力されます。読みはカタカナかひらがなで、複数あればカンマで区切ります（例：表記「OilVoice」読み「オイルボイス」）。")
                 .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
-                TextField("表記（例：Contrea）", text: $written)
-                TextField("読み（例：コントレア）", text: $readings)
+                TextField("表記（例：GitHub）", text: $written)
+                TextField("読み（例：ギットハブ）", text: $readings)
                 Button("追加") { add() }.disabled(written.trimmingCharacters(in: .whitespaces).isEmpty).keyboardShortcut(.defaultAction)
             }
             Table($s.dictionary, selection: $selection) {

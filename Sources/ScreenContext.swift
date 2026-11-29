@@ -1,0 +1,287 @@
+import AppKit
+import ScreenCaptureKit
+import Vision
+
+/// 最前面のウインドウを撮って Mac の中で OCR し、音声認識で出やすくする語（固有名詞・専門語らしいもの）を拾う。
+/// 画像も文字もメモリの中だけで扱い、ディスクにも外にも出さない。
+enum ScreenContext {
+    // MARK: - 許可
+
+    static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
+
+    /// 許可のダイアログを出す（一度断られていると出ないので、システム設定も開く）
+    static func requestPermission() {
+        if !CGRequestScreenCaptureAccess() {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+        }
+    }
+
+    // MARK: - 撮る → 読む → 拾う
+
+    /// 同じウインドウなら撮り直さない秒数
+    private static let cacheSeconds: TimeInterval = 10
+    private static let cacheLock = NSLock()
+    private static var cache: (windowID: CGWindowID, at: Date, terms: [String])?
+
+    /// 最前面のウインドウから語を拾う。失敗したときは空を返す。メインスレッド以外で結果を返す。
+    static func collect(limit: Int, completion: @escaping ([String]) -> Void) {
+        guard hasPermission, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              pid != ProcessInfo.processInfo.processIdentifier,
+              let windowID = frontWindowID(pid: pid) else { completion([]); return }
+        if let c = cacheLock.withLock({ cache }), c.windowID == windowID, Date().timeIntervalSince(c.at) < cacheSeconds {
+            completion(Array(c.terms.prefix(limit)))
+            return
+        }
+
+        Task.detached(priority: .utility) {
+            let t0 = Date()
+            var terms: [String] = []
+            do {
+                let image = try await capture(windowID: windowID)
+                let t1 = Date()
+                terms = extract(from: try recognize(image), limit: 200)
+                DebugLog.log(String(format: "screen: %d terms (capture %.0f ms, ocr %.0f ms, %dx%d)", terms.count,
+                                    t1.timeIntervalSince(t0) * 1000, Date().timeIntervalSince(t1) * 1000, image.width, image.height))
+                cacheLock.withLock { cache = (windowID, Date(), terms) }
+            } catch {
+                DebugLog.log("screen failed: \(error.localizedDescription)")
+            }
+            completion(Array(terms.prefix(limit)))
+        }
+    }
+
+    /// pid のアプリのいちばん手前の通常ウインドウ（CGWindowList は手前から順に並ぶ）
+    private static func frontWindowID(pid: pid_t) -> CGWindowID? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return nil }
+        for w in list {
+            guard (w[kCGWindowOwnerPID as String] as? pid_t) == pid,
+                  (w[kCGWindowLayer as String] as? Int) == 0,
+                  let b = w[kCGWindowBounds as String] as? [String: CGFloat],
+                  (b["Width"] ?? 0) > 120, (b["Height"] ?? 0) > 80,
+                  let id = w[kCGWindowNumber as String] as? CGWindowID else { continue }
+            return id
+        }
+        return nil
+    }
+
+    struct Failure: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    private static func capture(windowID: CGWindowID) async throws -> CGImage {
+        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        guard let window = content.windows.first(where: { $0.windowID == windowID }) else {
+            throw Failure(message: "ウインドウが見つかりません")
+        }
+        // そのウインドウだけを撮る（手前に重なった OilVoice のパネルなどは写らない）
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        let config = SCStreamConfiguration()
+        // 小さな文字も読めるように Retina の解像度で。ただし大きすぎると OCR が遅いので長辺を抑える
+        let scale = CGFloat(filter.pointPixelScale)
+        let maxSide: CGFloat = 3600
+        let fit = min(1, maxSide / max(window.frame.width * scale, window.frame.height * scale))
+        config.width = max(1, Int(window.frame.width * scale * fit))
+        config.height = max(1, Int(window.frame.height * scale * fit))
+        config.showsCursor = false
+        config.ignoreShadowsSingleWindow = true
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+
+    /// OCR の 1 行
+    struct Line {
+        let text: String
+        let confidence: Float
+        /// 文字の高さ（ピクセル）
+        let height: Double
+    }
+
+    static func recognize(_ image: CGImage) throws -> [Line] {
+        let req = VNRecognizeTextRequest()
+        req.recognitionLevel = .accurate          // 日本語は accurate でしか読めない
+        req.recognitionLanguages = ["ja-JP", "en-US"]
+        req.usesLanguageCorrection = false        // 固有名詞を辞書の語に寄せない
+        try VNImageRequestHandler(cgImage: image).perform([req])
+        let h = Double(image.height)
+        return (req.results ?? []).compactMap { o in
+            guard let c = o.topCandidates(1).first else { return nil }
+            return Line(text: c.string, confidence: c.confidence, height: o.boundingBox.height * h)
+        }
+    }
+
+    // MARK: - 語の抽出
+
+    private static let katakana = try! NSRegularExpression(pattern: "[ァ-ヺ][ァ-ヺー]{2,}")
+    private static let latin = try! NSRegularExpression(pattern: "[A-Za-z][A-Za-z0-9]*(?:[-.+&][A-Za-z0-9]+)*")
+    private static let kanji = try! NSRegularExpression(pattern: "[\\p{Han}々〆ヵヶ]{2,}")
+
+    /// OCR の行から、認識を強める語を選ぶ。よく出てくる語・大きな文字の語を前にする
+    static func extract(from lines: [Line], limit: Int) -> [String] {
+        let usable = lines.filter { $0.confidence >= 0.3 }   // 日本語の行は 0.3・0.5・1.0 しか出ず、0.3 でもほぼ正しく読めている
+        let heights = usable.map(\.height).sorted()
+        let median = heights.isEmpty ? 1 : max(1, heights[heights.count / 2])
+
+        var count: [String: Int] = [:]
+        var size: [String: Double] = [:]
+        var order: [String] = []
+        func add(_ term: String, _ line: Line) {
+            if count[term] == nil { order.append(term) }
+            count[term, default: 0] += 1
+            size[term] = max(size[term] ?? 0, line.height / median)
+        }
+
+        for line in usable {
+            let s = line.text as NSString
+            let all = NSRange(location: 0, length: s.length)
+            // カタカナ 3 文字以上（長音だけで終わる「ー」は付けたまま）
+            for m in katakana.matches(in: line.text, range: all) {
+                let w = s.substring(with: m.range)
+                guard !w.hasSuffix("ッ") else { continue }   // OCR で途中が切れたもの（「キャッ」など）
+                add(w, line)
+            }
+            // 英数字：大文字か数字を含むもの（小文字だけの一般的な英単語は入れない）。2 文字は数字を含むときだけ（GB・OK などを除く）
+            for m in latin.matches(in: line.text, range: all) {
+                let w = s.substring(with: m.range)
+                guard w.count >= 3 || (w.count == 2 && w.contains(where: \.isNumber)), w.count <= 32,
+                      w.contains(where: { $0.isUppercase || $0.isNumber }) else { continue }
+                add(w, line)
+            }
+            // 漢字の並び 2〜8 文字（小鳥遊・我孫子のように辞書にある固有名詞もあるので、一般語も含めて拾う）
+            for m in kanji.matches(in: line.text, range: all) {
+                let w = s.substring(with: m.range)
+                guard w.count <= 12 else { continue }
+                add(w, line)
+                // 姓名がつながって読まれる（「小鳥遊翔真」）ので、3 文字以上の単語（小鳥遊）も別に入れる
+                for p in words(w) where p.count >= 3 && p != w { add(p, line) }
+            }
+        }
+
+        // 回数は 2 回で頭打ちにする（会話の画面では、よく出る語ほど一般語になりがち）
+        func score(_ t: String) -> Double { Double(min(2, count[t] ?? 0)) + 0.5 * min(3, size[t] ?? 1) }
+        return order.enumerated()
+            .sorted { (a, b) in
+                let (sa, sb) = (score(a.element), score(b.element))
+                return sa != sb ? sa > sb : a.offset < b.offset
+            }
+            .prefix(limit)
+            .map(\.element)
+    }
+
+    /// macOS の日本語辞書で単語に分ける
+    static func words(_ s: String) -> [String] {
+        let cf = s as CFString
+        let tok = CFStringTokenizerCreate(nil, cf, CFRange(location: 0, length: CFStringGetLength(cf)),
+                                          kCFStringTokenizerUnitWord, Locale(identifier: "ja_JP") as CFLocale)
+        var out: [String] = []
+        while CFStringTokenizerAdvanceToNextToken(tok) != [] {
+            let r = CFStringTokenizerGetCurrentTokenRange(tok)
+            out.append((s as NSString).substring(with: NSRange(location: r.location, length: r.length)))
+        }
+        return out
+    }
+
+    /// macOS の日本語辞書による読み（ひらがな）。読めない部分があれば nil
+    static func reading(_ s: String) -> String? {
+        let cf = s as CFString
+        let tok = CFStringTokenizerCreate(nil, cf, CFRange(location: 0, length: CFStringGetLength(cf)),
+                                          kCFStringTokenizerUnitWord, Locale(identifier: "ja_JP") as CFLocale)
+        var out = ""
+        while CFStringTokenizerAdvanceToNextToken(tok) != [] {
+            guard let latin = CFStringTokenizerCopyCurrentTokenAttribute(tok, kCFStringTokenizerAttributeLatinTranscription) as? String
+            else { return nil }
+            let m = NSMutableString(string: latin)
+            CFStringTransform(m, nil, kCFStringTransformLatinHiragana, false)
+            out += m as String
+        }
+        // ローマ字が残った（かなにならなかった）ものは使わない
+        guard !out.isEmpty, out.unicodeScalars.allSatisfy({ (0x3041...0x309F).contains($0.value) || $0 == "ー" }) else { return nil }
+        return out
+    }
+
+    /// 辞書の語彙に、画面の語を足す（辞書にある語は辞書のほうを使う）
+    static func mergeKeywords(_ base: String, terms: [String], dictionary: [DictionaryEntry]) -> String {
+        var known = Set<String>()
+        for e in dictionary {
+            known.insert(e.written.lowercased())
+            for r in e.readingList { known.insert(r.lowercased()) }
+        }
+        // 漢字を含む語には読みを付ける（読みで認識を強め、表記で書かせる。表記だけだと、音が近くても出てこない）
+        let extra = terms.filter { !known.contains($0.lowercased()) }.map { t -> String in
+            guard t.unicodeScalars.contains(where: { $0.properties.isIdeographic }), let r = reading(t) else { return t }
+            return "\(t)=\(r)"
+        }
+        return ([base].filter { !$0.isEmpty } + extra).joined(separator: "\n")
+    }
+
+    // MARK: - 調整用
+
+    /// OILVOICE_SCREEN_DUMP=<画像>：画像を OCR して拾った語を標準出力に出す（抽出の調整用）
+    static func dump(path: String) -> Never {
+        guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+            print("画像を開けません: \(path)"); exit(1)
+        }
+        do {
+            // 1 回目は OCR のモデルの読み込みを含むので、2 回目の時間も出す（アプリでは 2 回目以降に近い）
+            let t0 = Date()
+            _ = try recognize(image)
+            let t1 = Date()
+            let lines = try recognize(image)
+            if ProcessInfo.processInfo.environment["OILVOICE_SCREEN_LINES"] != nil {
+                lines.forEach { print(String(format: "  [%.2f %3.0fpx] ", $0.confidence, $0.height) + $0.text) }
+            }
+            let terms = extract(from: lines, limit: 200)
+            print(String(format: "# %d lines, %d terms, ocr %.0f ms (first %.0f ms)", lines.count, terms.count,
+                         Date().timeIntervalSince(t1) * 1000, t1.timeIntervalSince(t0) * 1000))
+            terms.forEach { print($0) }
+            // OILVOICE_SCREEN_WAV=<音声1>:<音声2>…：画面の語あり／なしで認識して比べる
+            if let wavs = ProcessInfo.processInfo.environment["OILVOICE_SCREEN_WAV"] {
+                compare(wavs: wavs.split(separator: ":").map(String.init), terms: terms)
+            }
+            exit(0)
+        } catch {
+            print("OCR に失敗: \(error.localizedDescription)"); exit(1)
+        }
+    }
+
+    private static func compare(wavs: [String], terms: [String]) {
+        let s = AppSettings.shared
+        let models = ModelManager.shared
+        do {
+            try SpeechEngine.shared.load(asrPath: models.path(for: s.modelVariant).path, vadPath: models.vadPath.path)
+        } catch {
+            print("モデルを読み込めません: \(error.localizedDescription)"); return
+        }
+        let limit = s.screenContextLimit
+        let base = s.keywordsString
+        let merged = mergeKeywords(base, terms: Array(terms.prefix(limit)), dictionary: s.dictionary)
+        print("\n# keywords（\(min(limit, terms.count)) 語）\n" + merged.split(separator: "\n").suffix(min(limit, terms.count)).joined(separator: " / "))
+        for wav in wavs {
+            let sem = DispatchSemaphore(value: 0)
+            var samples: [Float] = []
+            Task.detached {
+                samples = (try? await FileTranscriber.decode(URL(fileURLWithPath: wav))) ?? []
+                sem.signal()
+            }
+            sem.wait()
+            func run(_ k: String) -> (String, Double) {
+                let t0 = Date()
+                let text = (try? SpeechEngine.shared.transcribe(samples, keywords: k, alpha: s.keywordsAlpha)) ?? "（失敗）"
+                return (text, Date().timeIntervalSince(t0) * 1000)
+            }
+            let (plain, tp) = run(base)
+            print("\n## \((wav as NSString).lastPathComponent)")
+            print(String(format: "なし（%.0f ms）: ", tp) + plain)
+            // OILVOICE_SCREEN_ALPHA=2,4,8：ブーストの強さを変えて比べる
+            for a in (ProcessInfo.processInfo.environment["OILVOICE_SCREEN_ALPHA"] ?? "").split(separator: ",").compactMap({ Double($0) }) + [nil] {
+                let alpha = a ?? s.keywordsAlpha
+                let t0 = Date()
+                let text = (try? SpeechEngine.shared.transcribe(samples, keywords: merged, alpha: alpha)) ?? "（失敗）"
+                print(String(format: "あり α%.1f（%.0f ms）: ", alpha, Date().timeIntervalSince(t0) * 1000) + text)
+            }
+        }
+        // 解放しないまま exit すると、Metal の後片付けでアサートに引っかかる
+        SpeechEngine.shared.unload()
+    }
+}

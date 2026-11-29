@@ -69,6 +69,21 @@ struct DictionaryEntry: Codable, Identifiable, Equatable, Hashable {
     }
 }
 
+/// 入力欄への入れ方
+enum InsertMethod: String, Codable, CaseIterable, Identifiable {
+    /// 文字を載せたキーイベントで打ち込む（クリップボードを使わない）
+    case type
+    /// クリップボードに入れて ⌘V
+    case paste
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .type: return "キー入力で打ち込む（クリップボードを使わない）"
+        case .paste: return "貼り付け（クリップボード経由の ⌘V）"
+        }
+    }
+}
+
 enum AIProvider: String, Codable, CaseIterable, Identifiable {
     case none, chatgpt
     var id: String { rawValue }
@@ -139,6 +154,11 @@ final class AppSettings: ObservableObject {
     @Published var aiTimeout: Double
     @Published var playSounds: Bool
     @Published var autoCheckUpdates: Bool
+    @Published var insertMethod: InsertMethod
+    /// 最前面のウインドウの文字を OCR して、そこにある語を認識で出やすくする
+    @Published var useScreenContext: Bool
+    /// 画面から足す語の上限
+    @Published var screenContextLimit: Int
 
     static let defaultPrompt = """
     あなたは音声入力の文字起こしを整える編集者です。入力は話し言葉をそのまま書き起こした日本語です。
@@ -177,6 +197,9 @@ final class AppSettings: ObservableObject {
         aiTimeout = d.object(forKey: "aiTimeout") as? Double ?? 12
         playSounds = d.object(forKey: "playSounds") as? Bool ?? true
         autoCheckUpdates = d.object(forKey: "autoCheckUpdates") as? Bool ?? true
+        insertMethod = InsertMethod(rawValue: d.string(forKey: "insertMethod") ?? "") ?? .type
+        useScreenContext = d.object(forKey: "useScreenContext") as? Bool ?? true
+        screenContextLimit = d.object(forKey: "screenContextLimit") as? Int ?? 60
 
         // どの値が変わっても保存する
         objectWillChange
@@ -202,6 +225,9 @@ final class AppSettings: ObservableObject {
         d.set(aiTimeout, forKey: "aiTimeout")
         d.set(playSounds, forKey: "playSounds")
         d.set(autoCheckUpdates, forKey: "autoCheckUpdates")
+        d.set(insertMethod.rawValue, forKey: "insertMethod")
+        d.set(useScreenContext, forKey: "useScreenContext")
+        d.set(screenContextLimit, forKey: "screenContextLimit")
     }
 
     /// Haas のカスタム語彙（`表記=読み,読み` を1行ずつ）

@@ -10,10 +10,10 @@
 # 開発版はバンドル ID と名前を変え、設定・キーチェーン・ログ・許可を製品版と分ける
 ifeq ($(RELEASE),1)
 APP_NAME    := OilVoice
-BUNDLE_ID   := jp.contrea.oilvoice
+BUNDLE_ID   := io.github.hirykawa.oilvoice
 else
 APP_NAME    := OilVoice Dev
-BUNDLE_ID   := jp.contrea.oilvoice.dev
+BUNDLE_ID   := io.github.hirykawa.oilvoice.dev
 endif
 VERSION     := $(shell /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)
 SPEECH_DIR  := vendor/speech.cpp
@@ -56,6 +56,7 @@ app: $(SPEECH_LIB) $(SOURCES) Resources/Info.plist
 	  -framework AppKit -framework SwiftUI -framework AVFoundation \
 	  -framework ApplicationServices -framework Carbon -framework Security \
 	  -framework Network -framework CryptoKit -framework ServiceManagement \
+	  -framework ScreenCaptureKit -framework Vision -framework ImageIO \
 	  -Xlinker -dead_strip \
 	  -o "$(APP)/Contents/MacOS/$(EXE)"
 	strip -x "$(APP)/Contents/MacOS/$(EXE)"
