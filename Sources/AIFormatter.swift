@@ -11,30 +11,39 @@ enum AIFormatter {
         }
     }
 
-    static func systemPrompt(_ s: AppSettings) -> String {
+    static func systemPrompt(_ s: AppSettings, context: InputContext? = nil) -> String {
         var p = s.aiPrompt
-        let words = s.dictionary.map(\.written).filter { !$0.isEmpty }
+        // 読みも添えると、読みの近い誤変換（「来年度」→「ライネンド」など）を辞書の語に直せる
+        let words = s.dictionary.filter { !$0.written.isEmpty }.map { e in
+            let r = e.readingList.filter { $0 != e.written }
+            return r.isEmpty ? e.written : "\(e.written)（読み: \(r.joined(separator: "・"))）"
+        }
         if !words.isEmpty {
-            p += "\n- 次の語はこの表記で書く: " + words.joined(separator: "、")
+            p += "\n- 次の語はこの表記で書く。読みが近い語が出てきたら、文脈に合えばこの表記に直す: " + words.joined(separator: "、")
+        }
+        if let c = context, !c.isEmpty {
+            p += "\n\n## 入力先の文脈（参考。誤変換や表記の判断にだけ使い、出力には含めない）"
+            if let a = c.appName, !a.isEmpty { p += "\n- 入力先のアプリ: \(a)" }
+            if let b = c.textBefore, !b.isEmpty { p += "\n- 入力欄のカーソルの直前の文:\n<<<\n\(b)\n>>>" }
         }
         return p
     }
 
     /// 整形する。失敗したら例外。
-    static func format(_ text: String, settings s: AppSettings) async throws -> String {
+    static func format(_ text: String, settings s: AppSettings, context: InputContext? = nil) async throws -> String {
         let out: String
         switch s.aiProvider {
         case .none: return text
-        case .chatgpt: out = try await chatgpt(text, s)
+        case .chatgpt: out = try await chatgpt(text, s, context: context)
         }
         let t = out.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? text : t
     }
 
     /// タイムアウト付き
-    static func formatWithTimeout(_ text: String, settings s: AppSettings) async throws -> String {
+    static func formatWithTimeout(_ text: String, settings s: AppSettings, context: InputContext? = nil) async throws -> String {
         try await withThrowingTaskGroup(of: String.self) { g in
-            g.addTask { try await format(text, settings: s) }
+            g.addTask { try await format(text, settings: s, context: context) }
             g.addTask {
                 try await Task.sleep(nanoseconds: UInt64(s.aiTimeout * 1e9))
                 throw SpeechEngine.Failure(message: "AI 整形がタイムアウトしました")
@@ -47,7 +56,7 @@ enum AIFormatter {
 
     // MARK: ChatGPT（Responses API、ストリーミング必須）
 
-    private static func chatgpt(_ text: String, _ s: AppSettings) async throws -> String {
+    private static func chatgpt(_ text: String, _ s: AppSettings, context: InputContext?) async throws -> String {
         let t = try await ChatGPTAuth.shared.validTokens()
         var req = URLRequest(url: URL(string: "https://chatgpt.com/backend-api/codex/responses")!)
         req.httpMethod = "POST"
@@ -60,7 +69,7 @@ enum AIFormatter {
         req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         var body: [String: Any] = [
             "model": s.chatgptModel,
-            "instructions": systemPrompt(s),
+            "instructions": systemPrompt(s, context: context),
             "input": [["type": "message", "role": "user", "content": [["type": "input_text", "text": text]]]],
             "tools": [],
             "tool_choice": "auto",

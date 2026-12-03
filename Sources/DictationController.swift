@@ -27,6 +27,12 @@ final class DictationController: ObservableObject {
     private var lastPartialAt = 0
     private var keywords = ""
     private var alpha = 2.0
+    private var guardKeywords = true
+    /// 入力を始めたときの入力先（AI 整形に参考として渡す）
+    private var context: InputContext?
+
+    /// 評価用：確定した文字（整形・入力の前）を受け取る。これがあると AI 整形も入力もしない
+    var onResult: ((String) -> Void)?
 
     var onShow: (() -> Void)?
     var onHide: (() -> Void)?
@@ -50,8 +56,19 @@ final class DictationController: ObservableObject {
         partialText = ""
         willSend = false
         finishing = false
-        keywords = settings.keywordsString
-        alpha = settings.keywordsAlpha
+        // 評価で比べるために、環境変数で上書きできる（OILVOICE_ALPHA=3、OILVOICE_GUARD=0、OILVOICE_NO_DICT=1）
+        let env = ProcessInfo.processInfo.environment
+        keywords = env["OILVOICE_NO_DICT"] != nil ? "" : settings.keywordsString
+        alpha = env["OILVOICE_ALPHA"].flatMap(Double.init) ?? settings.keywordsAlpha
+        guardKeywords = env["OILVOICE_GUARD"] != "0"
+        // パネルを出す前（フォーカスがまだ入力欄にあるうち）に読む
+        context = AIFormatter.isAvailable(settings) && onResult == nil
+            ? InputContext.capture(includeText: settings.aiSendSurroundingText) : nil
+        recorder.onFirstBuffer = { [weak self, gen = generation] in
+            // 起動音はマイクが実際に開いてから鳴らす（Bluetooth などは開くまでに時間がかかり、その間の声が落ちるため）
+            guard let self, gen == self.generation, self.phase == .listening else { return }
+            if self.settings.playSounds { NSSound(named: "Tink")?.play() }
+        }
         do {
             try recorder.start()
         } catch {
@@ -62,7 +79,7 @@ final class DictationController: ObservableObject {
             return
         }
         DebugLog.log("start")
-        if settings.useScreenContext, ProcessInfo.processInfo.environment["OILVOICE_FEED"] == nil {
+        if settings.useScreenContext, !AppInfo.isTestMode {
             collectScreenTerms()
         }
         engine.queue.async { [self] in
@@ -82,7 +99,6 @@ final class DictationController: ObservableObject {
         phase = .listening
         onShow?()
         onActiveChanged?(true)
-        if settings.playSounds { NSSound(named: "Tink")?.play() }
         if let sec = ProcessInfo.processInfo.environment["OILVOICE_AUTOCONFIRM"].flatMap(Double.init) {
             DispatchQueue.main.asyncAfter(deadline: .now() + sec) { [weak self] in self?.confirm(reason: "test") }
         }
@@ -90,7 +106,7 @@ final class DictationController: ObservableObject {
         RunLoop.main.add(timer!, forMode: .common)
     }
 
-    /// 最前面のウインドウの語を拾い、届いたら以降の認識の語彙に足す（録音はその間も進める）
+    /// 画面に見えているウインドウ（入力中のアプリと、各ディスプレイの一番上）の語を拾い、届いたら以降の認識の語彙に足す（録音はその間も進める）
     private func collectScreenTerms() {
         let gen = generation
         let base = keywords
@@ -147,7 +163,7 @@ final class DictationController: ObservableObject {
         func recognize(_ from: Int, _ to: Int) -> String {
             guard to - from > sr * 3 / 10 else { return "" }
             let audio = recorder.slice(from, to)
-            guard let t = try? audio.withUnsafeBufferPointer({ try engine.transcribeOnQueue($0, keywords: keywords, alpha: alpha) }) else { return "" }
+            guard let t = try? audio.withUnsafeBufferPointer({ try engine.transcribeOnQueue($0, keywords: keywords, alpha: alpha, guardKeywords: guardKeywords) }) else { return "" }
             return TextFormatter.clean(t, settings: settings)
         }
 
@@ -261,6 +277,14 @@ final class DictationController: ObservableObject {
     }
 
 
+    /// 評価用：マイクの代わりに音声ファイルを流し、流し終えたら確定する
+    func startFeeding(_ url: URL, speed: Double) {
+        recorder.feedURL = url
+        recorder.feedSpeed = speed
+        recorder.onFeedEnd = { [weak self] in self?.confirm(reason: "feedEnd") }
+        start()
+    }
+
     // MARK: - 確定・取り消し
 
     func confirm(reason: String = "key") {
@@ -278,7 +302,7 @@ final class DictationController: ObservableObject {
                 if text.isEmpty, recorder.count > SpeechEngine.sampleRate / 2 {
                     // VAD が拾わなかったときは全体をそのまま認識
                     let all = recorder.slice(0)
-                    if let t = try? all.withUnsafeBufferPointer({ try engine.transcribeOnQueue($0, keywords: keywords, alpha: alpha) }) {
+                    if let t = try? all.withUnsafeBufferPointer({ try engine.transcribeOnQueue($0, keywords: keywords, alpha: alpha, guardKeywords: guardKeywords) }) {
                         text = TextFormatter.clean(t, settings: settings)
                     }
                 }
@@ -290,6 +314,11 @@ final class DictationController: ObservableObject {
 
     private func deliver(_ raw: String, gen: Int) {
         guard gen == generation else { return }
+        if let onResult {
+            reset()
+            onResult(raw)
+            return
+        }
         let (extracted, send) = TextFormatter.extractSendCommand(raw, settings: settings)
         var text = extracted
         committedText = text
@@ -302,8 +331,9 @@ final class DictationController: ObservableObject {
             Task { [weak self] in
                 guard let self else { return }
                 let source = text
+                let context = self.context
                 var formatted = source
-                do { formatted = try await AIFormatter.formatWithTimeout(source, settings: self.settings) } catch {
+                do { formatted = try await AIFormatter.formatWithTimeout(source, settings: self.settings, context: context) } catch {
                     NSLog("OilVoice AI format failed: \(error.localizedDescription)")
                 }
                 let out = formatted
@@ -322,7 +352,7 @@ final class DictationController: ObservableObject {
         DebugLog.log("insert send=\(send): \(text)")
         reset()
         // テストモードでは入力欄に貼り付けない
-        if ProcessInfo.processInfo.environment["OILVOICE_FEED"] != nil { return }
+        if AppInfo.isTestMode { return }
         // オーバーレイが消えてから入力する
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
             if text.isEmpty {

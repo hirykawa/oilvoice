@@ -5,6 +5,8 @@
 #   make release    製品版 build/OilVoice.app を作る
 #   make install    製品版を /Applications にコピー
 #   make dist       製品版の DMG・ZIP・SHA256SUMS.txt を dist/ に作る（リリース用）
+#   make eval       精度を測る（eval/data/ の音声を認識して CER を出す。eval/README.md）
+#   make eval-samples  評価用の読み上げ音声を eval/data/ に作る
 #   make clean      アプリのビルド成果物を消す（speech.cpp のビルドは残す）
 
 # 開発版はバンドル ID と名前を変え、設定・キーチェーン・ログ・許可を製品版と分ける
@@ -25,7 +27,7 @@ MIN_MACOS   := 14.0
 SOURCES     := $(wildcard Sources/*.swift)
 SPEECH_LIB  := $(SPEECH_BLD)/libspeech-static.a
 
-.PHONY: all speech app run release install dist clean distclean
+.PHONY: all speech app run release install dist clean distclean eval eval-samples
 
 all: app
 
@@ -51,7 +53,7 @@ app: $(SPEECH_LIB) $(SOURCES) Resources/Info.plist
 	  -I $(SPEECH_DIR)/include \
 	  $(SOURCES) \
 	  $$(find $(SPEECH_BLD) -name '*.a' | sort) \
-	  -lc++ \
+	  -lc++ -lsqlite3 \
 	  -framework Accelerate -framework Metal -framework Foundation \
 	  -framework AppKit -framework SwiftUI -framework AVFoundation \
 	  -framework ApplicationServices -framework Carbon -framework Security \
@@ -99,6 +101,23 @@ dist: release
 	cd $(BUILD) && ditto -c -k --keepParent OilVoice.app ../dist/OilVoice-$(VERSION)-macos-arm64.zip
 	cd dist && shasum -a 256 OilVoice-$(VERSION)-macos-arm64.dmg OilVoice-$(VERSION)-macos-arm64.zip > SHA256SUMS.txt
 	@cat dist/SHA256SUMS.txt
+
+# 精度の評価。設定を変えて比べるときは ALPHA= GUARD=0 NO_DICT=1 SPEED= を付ける
+EVAL_DIR ?= eval/data
+eval: app
+	OILVOICE_EVAL="$(EVAL_DIR)" \
+	  $(if $(ALPHA),OILVOICE_ALPHA=$(ALPHA)) $(if $(GUARD),OILVOICE_GUARD=$(GUARD)) \
+	  $(if $(NO_DICT),OILVOICE_NO_DICT=1) $(if $(SPEED),OILVOICE_FEED_SPEED=$(SPEED)) \
+	  "$(APP)/Contents/MacOS/$(EXE)"
+
+eval-samples:
+	@mkdir -p $(EVAL_DIR)
+	@grep -v '^#' eval/sentences.tsv | while IFS="$$(printf '\t')" read -r id text; do \
+	  [ -n "$$id" ] || continue; \
+	  say -v Kyoko -o "$(EVAL_DIR)/say-$$id.wav" --file-format=WAVE --data-format=LEI16@16000 "$$text"; \
+	  printf '%s\n' "$$text" > "$(EVAL_DIR)/say-$$id.txt"; \
+	  echo "$(EVAL_DIR)/say-$$id.wav"; \
+	done
 
 clean:
 	rm -rf $(BUILD)

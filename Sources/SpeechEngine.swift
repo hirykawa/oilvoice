@@ -77,7 +77,8 @@ final class SpeechEngine {
     // MARK: - 認識（queue の上で呼ぶ）
 
     /// 16 kHz モノラルの音声を認識する。`queue` 上から呼ぶこと。
-    func transcribeOnQueue(_ samples: UnsafeBufferPointer<Float>, keywords: String, alpha: Double) throws -> String {
+    /// `guardKeywords`：語彙ブーストで変わった箇所は、辞書の語を丸ごと含むときだけ採る（speech.cpp の既定も true）
+    func transcribeOnQueue(_ samples: UnsafeBufferPointer<Float>, keywords: String, alpha: Double, guardKeywords: Bool = true) throws -> String {
         guard let asr else { throw Failure(message: "モデルが読み込まれていません") }
         // 20 ms 未満は受け付けないので、短すぎるものは空とする
         guard samples.count >= Self.sampleRate / 20 else { return "" }
@@ -88,6 +89,7 @@ final class SpeechEngine {
         if !keywords.isEmpty {
             try Self.check(speech_request_set_string(req, SPEECH_OPT_KEYWORDS, keywords), "keywords")
             try Self.check(speech_request_set_float(req, SPEECH_OPT_KEYWORDS_ALPHA, alpha), "keywords_alpha")
+            try Self.check(speech_request_set_bool(req, SPEECH_OPT_KEYWORDS_GUARD, guardKeywords ? 1 : 0), "keywords_guard")
         }
         try Self.check(speech_transcribe(req), "認識")
         guard let result = speech_request_result(req), let t = speech_result_text(result) else { return "" }

@@ -105,9 +105,16 @@ private struct GeneralTab: View {
                             Button("許可する…") { ScreenContext.requestPermission() }
                         }
                     }
-                    Stepper("足す語の上限：\(s.screenContextLimit) 語", value: $s.screenContextLimit, in: 10...200, step: 10)
+                    Stepper("足す語の上限：\(s.screenContextLimit) 語（既定 100）", value: $s.screenContextLimit, in: 10...200, step: 10)
+                    Text("ディスプレイが複数あるときは、入力中のウインドウから多く（3）、同じ画面の一番上のウインドウから（2）、ほかの画面の一番上のウインドウから少なめに（1）の割合で取ります。多いほど画面の語が出やすくなる一方、関係のない語に引っ張られることも増えます。")
+                        .font(.caption).foregroundColor(.secondary)
                 }
                 Text("読み取った画像と文字は Mac の中だけで使い、保存も送信もしません。")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            Section("マイク") {
+                Toggle("雑音とエコーを抑える（Apple の音声処理）", isOn: $s.voiceProcessing)
+                Text("周りがうるさいときや、スピーカーで音を出しながら話すときに。マイクによっては声がこもって認識が落ちることがあるので、そのときはオフにしてください。次の入力から反映されます。")
                     .font(.caption).foregroundColor(.secondary)
             }
             Section("その他") {
@@ -174,6 +181,10 @@ private struct ShortcutTab: View {
                     Button(recording ? "キーを押してください…（Esc で中止）" : "変更") { recording ? stopRecording() : startRecording() }
                     Button("初期値に戻す") { s.hotkey = .default; kind = .doubleTap }
                 }
+                if kind == .doubleTap && s.hotkey.kind == .doubleTap && s.hotkey.hasSides {
+                    Toggle("左右を区別しない（左\(Hotkey.sideFamilies[s.hotkey.keyCode]?.symbol ?? "") でも右\(Hotkey.sideFamilies[s.hotkey.keyCode]?.symbol ?? "") でも起動）",
+                           isOn: $s.hotkey.anySide)
+                }
                 if kind == .doubleTap {
                     HStack {
                         Text("2回押しの間隔")
@@ -208,7 +219,9 @@ private struct ShortcutTab: View {
                 guard kind == .doubleTap, Hotkey.modifierKeyCodes.contains(code) else { return e }
                 let pressed = e.modifierFlags.intersection([.command, .option, .control, .shift, .function, .capsLock]).isEmpty == false
                 guard pressed else { return e }
-                s.hotkey = Hotkey(kind: .doubleTap, keyCode: code, modifiers: 0, label: Hotkey.name(forKeyCode: code, characters: nil))
+                // 「左右を区別しない」は登録し直しても引き継ぐ
+                s.hotkey = Hotkey(kind: .doubleTap, keyCode: code, modifiers: 0, label: Hotkey.name(forKeyCode: code, characters: nil),
+                                  anySide: s.hotkey.anySide)
                 stopRecording()
                 return nil
             }
@@ -373,6 +386,11 @@ private struct AITab: View {
                 }
             }
             if s.aiProvider != .none {
+                Section("文脈") {
+                    Toggle("入力欄のカーソルの前の文（最大 \(InputContext.maxBefore) 文字）も参考として送る", isOn: $s.aiSendSurroundingText)
+                    Text("前の文に合わせて、同音異義語や表記を直しやすくなります。入力先のアプリ名はいつも送ります。パスワード欄の文字は送りません。")
+                        .font(.caption).foregroundColor(.secondary)
+                }
                 Section("指示") {
                     TextEditor(text: $s.aiPrompt).font(.system(size: 12)).frame(height: 110)
                     HStack {

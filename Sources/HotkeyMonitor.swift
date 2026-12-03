@@ -78,7 +78,12 @@ final class HotkeyMonitor {
         case .flagsChanged:
             // 修飾キーの2回押し（右⌘ を2回、など）
             guard hk.kind == .doubleTap, Hotkey.modifierKeyCodes.contains(hk.keyCode) else { return Unmanaged.passUnretained(event) }
-            if code == hk.keyCode {
+            if hk.usesAnySide, hk.matchesKey(code), let fam = Hotkey.sideFamilies[hk.keyCode] {
+                // 左右どちらでも：どちらかが押されている状態を、押されていない状態からの変化だけ数える
+                let down = event.flags.contains(fam.flag)
+                if down && !modifierDown { registerTap(hk.keyCode, now) }
+                modifierDown = down
+            } else if code == hk.keyCode {
                 modifierDown.toggle()
                 if modifierDown { registerTap(code, now) }
             }

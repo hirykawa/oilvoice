@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var fileWindow: NSWindow?
     private var bag = Set<AnyCancellable>()
     private var modelTask: Task<Void, Never>?
+    private var statusDrop: StatusItemDropTarget?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
@@ -41,9 +42,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
+        // アイコンに音声ファイルやボイスメモの録音をドロップすると、文字起こしの窓を開いて始める
+        if let button = statusItem.button {
+            statusDrop = StatusItemDropTarget(button: button) { [weak self] url in self?.transcribe(url) }
+        }
 
         overlay = OverlayPanel(controller: dictation)
-        let testMode = ProcessInfo.processInfo.environment["OILVOICE_FEED"] != nil
+        let testMode = AppInfo.isTestMode
         // テストモードではパネルを出さない（使っている人の画面を邪魔しない）
         dictation.onShow = { [weak self] in if !testMode { self?.overlay.present() } }
         dictation.onHide = { [weak self] in self?.overlay.dismiss() }
@@ -57,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotkeys.onCancel = { [weak self] in self?.dictation.cancel() }
 
         // アクセシビリティ（キー監視・入力）とマイクの許可
-        if ProcessInfo.processInfo.environment["OILVOICE_FEED"] != nil {
+        if testMode {
             // テストモード：キー監視をしない（テスト中の Return で入力欄に入らないように）
         } else if HotkeyMonitor.hasAccessibility {
             startHotkeys()
@@ -65,16 +70,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             HotkeyMonitor.promptAccessibility()
             openSettings()
         }
-        Task { _ = await AudioRecorder.requestPermission() }
+        if !testMode { Task { _ = await AudioRecorder.requestPermission() } }
         // 画面の文字を手がかりにする（既定でオン）：画面収録の許可を一度だけ尋ねる。断られたら、設定画面から許可できる
-        if AppSettings.shared.useScreenContext, ProcessInfo.processInfo.environment["OILVOICE_FEED"] == nil,
+        if !testMode, AppSettings.shared.useScreenContext, ProcessInfo.processInfo.environment["OILVOICE_FEED"] == nil,
            !ScreenContext.hasPermission, !UserDefaults.standard.bool(forKey: "screenCapturePrompted") {
             UserDefaults.standard.set(true, forKey: "screenCapturePrompted")
             CGRequestScreenCaptureAccess()
         }
 
         prepareModel()
-        MainActor.assumeIsolated { Updater.shared.start() }
+        if !testMode { MainActor.assumeIsolated { Updater.shared.start() } }
         if ProcessInfo.processInfo.environment["OILVOICE_OPEN_SETTINGS"] != nil { openSettings() }
     }
 
@@ -104,9 +109,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 DebugLog.log("model loaded: \(variant.rawValue)")
                 await MainActor.run {
                     mm.state = .ready; mm.objectWillChange.send()
-                    if ProcessInfo.processInfo.environment["OILVOICE_AUTOSTART"] != nil { self.dictation.start() }
+                    if let dir = AppInfo.evalDirectory { Evaluator(dictation: self.dictation, directory: dir).run() }
+                    else if ProcessInfo.processInfo.environment["OILVOICE_AUTOSTART"] != nil { self.dictation.start() }
                 }
             } catch {
+                if AppInfo.evalDirectory != nil {
+                    FileHandle.standardError.write(Data("モデルを読み込めません: \(error.localizedDescription)\n".utf8))
+                    exit(1)
+                }
                 await MainActor.run { mm.state = .failed(error.localizedDescription) }
             }
         }
@@ -133,6 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(item(dictation.isActive ? "確定して入力" : "音声入力を開始", #selector(menuToggle)))
         menu.addItem(item("音声ファイルを文字起こし…", #selector(openFileTranscription)))
+        menu.addItem(voiceMemoMenuItem())
         let recent = History.shared.items
         if !recent.isEmpty {
             let sub = NSMenu()
@@ -189,6 +200,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsWindow = showWindow(settingsWindow, title: "\(AppInfo.name) 設定", view: SettingsView())
     }
 
+    /// 「ボイスメモを文字起こし」：最近の録音を並べる。許可がなければ許可の案内にする
+    private func voiceMemoMenuItem() -> NSMenuItem {
+        let top = NSMenuItem(title: "ボイスメモを文字起こし", action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        if !VoiceMemos.hasAccess {
+            sub.addItem(item("フルディスクアクセスを許可する…", #selector(openVoiceMemoPrivacy)))
+            let note = NSMenuItem(title: "許可したあと「\(AppInfo.name) を再起動」を選んでください", action: nil, keyEquivalent: "")
+            note.isEnabled = false
+            sub.addItem(note)
+        } else {
+            let memos = VoiceMemos.recent(limit: 20)
+            if memos.isEmpty {
+                let none = NSMenuItem(title: "録音が見つかりません", action: nil, keyEquivalent: "")
+                none.isEnabled = false
+                sub.addItem(none)
+            }
+            for m in memos {
+                let it = NSMenuItem(title: m.menuTitle, action: #selector(transcribeVoiceMemo(_:)), keyEquivalent: "")
+                it.target = self
+                it.representedObject = m.url
+                it.toolTip = m.title
+                sub.addItem(it)
+            }
+        }
+        top.submenu = sub
+        return top
+    }
+
+    @objc private func openVoiceMemoPrivacy() { VoiceMemos.openPrivacySettings() }
+
+    @objc private func transcribeVoiceMemo(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        transcribe(url, title: sender.toolTip)
+    }
+
+    /// 文字起こしの窓を開いて、そのファイルを文字起こしする
+    func transcribe(_ url: URL, title: String? = nil) {
+        openFileTranscription()
+        FileTranscriber.shared.run(url, title: title)
+    }
+
     @objc func openFileTranscription() {
         fileWindow = showWindow(fileWindow, title: "音声ファイルを文字起こし", view: FileTranscriptionView(), resizable: true)
     }
@@ -243,5 +295,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DebugLog.log("relaunch")
         AppSettings.shared.save()
         NSApp.terminate(nil)
+    }
+}
+
+/// メニューバーのアイコンへのドロップを受ける。
+/// アイコンの窓にドラッグの種類を登録すると、窓がドラッグの知らせを delegate に回す
+final class StatusItemDropTarget: NSObject, NSWindowDelegate, NSDraggingDestination {
+    private weak var button: NSStatusBarButton?
+    private let onDrop: (URL) -> Void
+
+    init(button: NSStatusBarButton, onDrop: @escaping (URL) -> Void) {
+        self.button = button
+        self.onDrop = onDrop
+        super.init()
+        button.window?.registerForDraggedTypes(AudioDrop.types)
+        button.window?.delegate = self
+    }
+
+    func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard AudioDrop.canAccept(sender) else { return [] }
+        button?.highlight(true)
+        return .copy
+    }
+
+    func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        AudioDrop.canAccept(sender) ? .copy : []
+    }
+
+    func draggingExited(_ sender: NSDraggingInfo?) { button?.highlight(false) }
+
+    func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        button?.highlight(false)
+        return AudioDrop.receive(sender, handler: onDrop)
     }
 }

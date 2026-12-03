@@ -10,6 +10,26 @@ struct Hotkey: Codable, Equatable {
     /// combo のときの修飾キー（CGEventFlags の rawValue のうち ⌘⌥⌃⇧fn）
     var modifiers: UInt64
     var label: String
+    /// 修飾キーの2回押しで、左右どちらのキーでも受け付けるか（右⌃ でも左⌃ でもよい）
+    var anySide: Bool = false
+
+    init(kind: Kind, keyCode: UInt16, modifiers: UInt64, label: String, anySide: Bool = false) {
+        self.kind = kind
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+        self.label = label
+        self.anySide = anySide
+    }
+
+    // 以前の保存データには anySide がないので、無ければ false にする
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(Kind.self, forKey: .kind)
+        keyCode = try c.decode(UInt16.self, forKey: .keyCode)
+        modifiers = try c.decode(UInt64.self, forKey: .modifiers)
+        label = try c.decode(String.self, forKey: .label)
+        anySide = try c.decodeIfPresent(Bool.self, forKey: .anySide) ?? false
+    }
 
     static let returnDoubleTap = Hotkey(kind: .doubleTap, keyCode: 36, modifiers: 0, label: "Return")
     static let spaceDoubleTap = Hotkey(kind: .doubleTap, keyCode: 49, modifiers: 0, label: "Space")
@@ -17,10 +37,35 @@ struct Hotkey: Codable, Equatable {
 
     var display: String {
         switch kind {
-        case .doubleTap: return "\(label) を2回"
+        case .doubleTap:
+            if usesAnySide, let f = Hotkey.sideFamilies[keyCode] { return "\(f.symbol)（左右どちらでも）を2回" }
+            return "\(label) を2回"
         case .combo: return Hotkey.modifierSymbols(modifiers) + label
         }
     }
+
+    /// 左右の区別をなくせるキー（⌘⇧⌥⌃）か
+    var hasSides: Bool { Hotkey.sideFamilies[keyCode] != nil }
+    /// 実際に左右を区別せずに判定するか
+    var usesAnySide: Bool { kind == .doubleTap && anySide && hasSides }
+
+    /// 押されたキーがこのショートカットのキーか（左右を区別しないなら反対側も含む）
+    func matchesKey(_ code: UInt16) -> Bool {
+        if code == keyCode { return true }
+        guard usesAnySide, let f = Hotkey.sideFamilies[keyCode] else { return false }
+        return f.codes.contains(code)
+    }
+
+    /// 左右のある修飾キー：keyCode → 左右の keyCode・フラグ・記号
+    static let sideFamilies: [UInt16: (codes: Set<UInt16>, flag: CGEventFlags, symbol: String)] = {
+        let fams: [(Set<UInt16>, CGEventFlags, String)] = [
+            ([54, 55], .maskCommand, "⌘"), ([56, 60], .maskShift, "⇧"),
+            ([58, 61], .maskAlternate, "⌥"), ([59, 62], .maskControl, "⌃"),
+        ]
+        var r: [UInt16: (codes: Set<UInt16>, flag: CGEventFlags, symbol: String)] = [:]
+        for (codes, flag, sym) in fams { for c in codes { r[c] = (codes, flag, sym) } }
+        return r
+    }()
 
     static func modifierSymbols(_ raw: UInt64) -> String {
         let f = CGEventFlags(rawValue: raw)
@@ -153,6 +198,10 @@ final class AppSettings: ObservableObject {
     @Published var aiPrompt: String
     @Published var aiTimeout: Double
     @Published var playSounds: Bool
+    /// Apple の音声処理（雑音・エコー除去）をマイクにかける
+    @Published var voiceProcessing: Bool
+    /// AI 整形に、入力欄のカーソルの前の文を参考として渡す
+    @Published var aiSendSurroundingText: Bool
     @Published var autoCheckUpdates: Bool
     @Published var insertMethod: InsertMethod
     /// 最前面のウインドウの文字を OCR して、そこにある語を認識で出やすくする
@@ -196,10 +245,18 @@ final class AppSettings: ObservableObject {
         aiPrompt = d.string(forKey: "aiPrompt") ?? Self.defaultPrompt
         aiTimeout = d.object(forKey: "aiTimeout") as? Double ?? 12
         playSounds = d.object(forKey: "playSounds") as? Bool ?? true
+        voiceProcessing = d.object(forKey: "voiceProcessing") as? Bool ?? false
+        aiSendSurroundingText = d.object(forKey: "aiSendSurroundingText") as? Bool ?? false
         autoCheckUpdates = d.object(forKey: "autoCheckUpdates") as? Bool ?? true
         insertMethod = InsertMethod(rawValue: d.string(forKey: "insertMethod") ?? "") ?? .type
         useScreenContext = d.object(forKey: "useScreenContext") as? Bool ?? true
-        screenContextLimit = d.object(forKey: "screenContextLimit") as? Int ?? 60
+        // 既定を 60 → 100 語に上げた。以前の既定（60）のままなら移す
+        var limit = d.object(forKey: "screenContextLimit") as? Int ?? 100
+        if !d.bool(forKey: "screenContextLimitV2") {
+            if limit == 60 { limit = 100 }
+            d.set(true, forKey: "screenContextLimitV2")
+        }
+        screenContextLimit = limit
 
         // どの値が変わっても保存する
         objectWillChange
@@ -224,6 +281,8 @@ final class AppSettings: ObservableObject {
         d.set(aiPrompt, forKey: "aiPrompt")
         d.set(aiTimeout, forKey: "aiTimeout")
         d.set(playSounds, forKey: "playSounds")
+        d.set(voiceProcessing, forKey: "voiceProcessing")
+        d.set(aiSendSurroundingText, forKey: "aiSendSurroundingText")
         d.set(autoCheckUpdates, forKey: "autoCheckUpdates")
         d.set(insertMethod.rawValue, forKey: "insertMethod")
         d.set(useScreenContext, forKey: "useScreenContext")

@@ -27,15 +27,9 @@ enum TextFormatter {
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// 読み → 表記の置換（認識側の語彙ブーストで拾えなかった分の保険）
+    /// 読み → 表記の置換（語の切れ目に当たるときだけ。詳しくは DictionaryMatcher）
     static func applyDictionary(_ text: String, _ dict: [DictionaryEntry]) -> String {
-        var t = text
-        for e in dict where !e.written.isEmpty {
-            for r in e.readingList where r != e.written {
-                t = t.replacingOccurrences(of: r, with: e.written, options: [.caseInsensitive, .widthInsensitive])
-            }
-        }
-        return t
+        DictionaryMatcher.apply(text, dict)
     }
 
     /// 句点を足さずにつなぐ（英字どうしはスペース）

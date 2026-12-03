@@ -4,6 +4,9 @@ import UniformTypeIdentifiers
 
 /// 音声・動画ファイルを読み、話している区間ごとに文字起こしする。
 final class FileTranscriber: ObservableObject {
+    /// 窓・メニューバーへのドロップ・ボイスメモのメニューで共有する
+    static let shared = FileTranscriber()
+
     struct Segment: Identifiable { let id = UUID(); let start: Double; let end: Double; var text: String }
 
     @Published var fileName = ""
@@ -16,11 +19,11 @@ final class FileTranscriber: ObservableObject {
 
     func cancel() { cancelled = true }
 
-    func run(_ url: URL) {
-        guard !running else { return }
+    func run(_ url: URL, title: String? = nil) {
+        guard !running else { NSSound.beep(); return }
         let settings = AppSettings.shared
         guard SpeechEngine.shared.isLoaded else { status = "モデルを準備中です。少し待ってからもう一度お試しください。"; return }
-        fileName = url.lastPathComponent
+        fileName = title ?? url.lastPathComponent
         segments = []
         aiText = nil
         progress = 0
@@ -131,7 +134,7 @@ final class FileTranscriber: ObservableObject {
 }
 
 struct FileTranscriptionView: View {
-    @StateObject private var t = FileTranscriber()
+    @ObservedObject private var t = FileTranscriber.shared
     @ObservedObject private var settings = AppSettings.shared
     @State private var format = 0
     @State private var targeted = false
@@ -154,17 +157,18 @@ struct FileTranscriptionView: View {
                 VStack(spacing: 6) {
                     Image(systemName: "waveform").font(.system(size: 26)).foregroundColor(.secondary)
                     Text(t.fileName.isEmpty ? "音声・動画ファイルをここにドロップ" : t.fileName).font(.headline)
-                    Button("ファイルを選ぶ…") { choose() }.disabled(t.running)
+                    Text("Finder のファイルのほか、ボイスメモの録音もドラッグできます。メニューバーのアイコンにドロップしても始まります。")
+                        .font(.caption).foregroundColor(.secondary).multilineTextAlignment(.center)
                 }
                 .padding()
+                AudioDropArea(targeted: $targeted) { url in t.run(url) }
             }
             .frame(height: 120)
-            .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-                guard let p = providers.first else { return false }
-                _ = p.loadObject(ofClass: URL.self) { url, _ in
-                    if let url { DispatchQueue.main.async { t.run(url) } }
-                }
-                return true
+
+            HStack {
+                Button("ファイルを選ぶ…") { choose() }.disabled(t.running)
+                VoiceMemoMenu().disabled(t.running).fixedSize()
+                Spacer()
             }
 
             HStack {
@@ -205,6 +209,8 @@ struct FileTranscriptionView: View {
     }
 
     private func choose() {
+        // 1 回目に OilVoice の窓が後ろに回らないように
+        NSApp.activate()
         let p = NSOpenPanel()
         p.allowedContentTypes = [.audio, .movie, .mpeg4Movie, .quickTimeMovie]
         p.allowsMultipleSelection = false
@@ -219,5 +225,53 @@ struct FileTranscriptionView: View {
         if p.runModal() == .OK, let url = p.url {
             try? output.write(to: url, atomically: true, encoding: .utf8)
         }
+    }
+}
+
+/// ドロップ先（AudioDropNSView）を SwiftUI に置く
+struct AudioDropArea: NSViewRepresentable {
+    @Binding var targeted: Bool
+    let onDrop: (URL) -> Void
+
+    func makeNSView(context: Context) -> AudioDropNSView {
+        let v = AudioDropNSView()
+        update(v)
+        return v
+    }
+
+    func updateNSView(_ v: AudioDropNSView, context: Context) { update(v) }
+
+    private func update(_ v: AudioDropNSView) {
+        v.onDrop = onDrop
+        v.onTargeted = { on in DispatchQueue.main.async { targeted = on } }
+    }
+}
+
+/// 「ボイスメモから選ぶ」：最近の録音を並べる。許可がなければ、許可の案内を出す
+struct VoiceMemoMenu: View {
+    @State private var memos: [VoiceMemos.Memo] = []
+    @State private var access = VoiceMemos.hasAccess
+
+    var body: some View {
+        Menu("ボイスメモから選ぶ") {
+            if !access {
+                Button("フルディスクアクセスを許可する…") { VoiceMemos.openPrivacySettings() }
+                Text("許可したあと OilVoice を開き直すと、ここに録音が並びます")
+            } else if memos.isEmpty {
+                Text("録音が見つかりません")
+            } else {
+                ForEach(memos, id: \.url) { m in
+                    Button(m.menuTitle) { FileTranscriber.shared.run(m.url, title: m.title) }
+                }
+            }
+        }
+        .onAppear(perform: reload)
+        // 開くたびに読み直す（ボイスメモで新しく録音したとき）
+        .simultaneousGesture(TapGesture().onEnded(reload))
+    }
+
+    private func reload() {
+        access = VoiceMemos.hasAccess
+        memos = access ? VoiceMemos.recent(limit: 30) : []
     }
 }

@@ -21,48 +21,117 @@ enum ScreenContext {
     /// 同じウインドウなら撮り直さない秒数
     private static let cacheSeconds: TimeInterval = 10
     private static let cacheLock = NSLock()
-    private static var cache: (windowID: CGWindowID, at: Date, terms: [String])?
+    private static var cache: [CGWindowID: (at: Date, terms: [String])] = [:]
 
-    /// 最前面のウインドウから語を拾う。失敗したときは空を返す。メインスレッド以外で結果を返す。
+    /// 画面に見えているウインドウから語を拾う。失敗したときは空を返す。メインスレッド以外で結果を返す。
+    /// 読むのは「入力中のアプリのいちばん手前のウインドウ」と「各ディスプレイでいちばん上に出ているウインドウ」。
+    /// 外部ディスプレイをつないでいれば、それぞれの画面の一番上のウインドウも読む。入力欄に近いウインドウの語ほど多く入れる。
     static func collect(limit: Int, completion: @escaping ([String]) -> Void) {
-        guard hasPermission, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
-              pid != ProcessInfo.processInfo.processIdentifier,
-              let windowID = frontWindowID(pid: pid) else { completion([]); return }
-        if let c = cacheLock.withLock({ cache }), c.windowID == windowID, Date().timeIntervalSince(c.at) < cacheSeconds {
-            completion(Array(c.terms.prefix(limit)))
-            return
-        }
+        guard hasPermission else { completion([]); return }
+        let targets = targetWindows(frontPID: NSWorkspace.shared.frontmostApplication?.processIdentifier)
+        let windows = targets.map(\.id)
+        guard !windows.isEmpty else { completion([]); return }
 
         Task.detached(priority: .utility) {
             let t0 = Date()
-            var terms: [String] = []
-            do {
-                let image = try await capture(windowID: windowID)
-                let t1 = Date()
-                terms = extract(from: try recognize(image), limit: 200)
-                DebugLog.log(String(format: "screen: %d terms (capture %.0f ms, ocr %.0f ms, %dx%d)", terms.count,
-                                    t1.timeIntervalSince(t0) * 1000, Date().timeIntervalSince(t1) * 1000, image.width, image.height))
-                cacheLock.withLock { cache = (windowID, Date(), terms) }
-            } catch {
-                DebugLog.log("screen failed: \(error.localizedDescription)")
+            let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+            let lists = await withTaskGroup(of: (Int, [String]).self) { group in
+                for (i, id) in windows.enumerated() {
+                    group.addTask { (i, await terms(windowID: id, content: content)) }
+                }
+                var r = [[String]](repeating: [], count: windows.count)
+                for await (i, t) in group { r[i] = t }
+                return r
             }
-            completion(Array(terms.prefix(limit)))
+            let merged = interleave(lists, weights: targets.map(\.weight), limit: limit)
+            DebugLog.log(String(format: "screen: %d windows → %d terms (%.0f ms) %@", windows.count, merged.count,
+                                Date().timeIntervalSince(t0) * 1000, lists.map { "\($0.count)" }.joined(separator: "+")))
+            completion(merged)
         }
     }
 
-    /// pid のアプリのいちばん手前の通常ウインドウ（CGWindowList は手前から順に並ぶ）
-    private static func frontWindowID(pid: pid_t) -> CGWindowID? {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]] else { return nil }
-        for w in list {
-            guard (w[kCGWindowOwnerPID as String] as? pid_t) == pid,
-                  (w[kCGWindowLayer as String] as? Int) == 0,
-                  let b = w[kCGWindowBounds as String] as? [String: CGFloat],
-                  (b["Width"] ?? 0) > 120, (b["Height"] ?? 0) > 80,
-                  let id = w[kCGWindowNumber as String] as? CGWindowID else { continue }
-            return id
+    /// 1 枚のウインドウから語を拾う（10 秒以内に読んだウインドウは読み直さない）
+    private static func terms(windowID: CGWindowID, content: SCShareableContent?) async -> [String] {
+        if let c = cacheLock.withLock({ cache[windowID] }), Date().timeIntervalSince(c.at) < cacheSeconds { return c.terms }
+        guard let window = content?.windows.first(where: { $0.windowID == windowID }) else { return [] }
+        do {
+            let t0 = Date()
+            let image = try await capture(window: window)
+            let t1 = Date()
+            let terms = extract(from: try recognize(image), limit: 200)
+            DebugLog.log(String(format: "screen: window %u %d terms (capture %.0f ms, ocr %.0f ms, %dx%d)", windowID, terms.count,
+                                t1.timeIntervalSince(t0) * 1000, Date().timeIntervalSince(t1) * 1000, image.width, image.height))
+            cacheLock.withLock {
+                cache = cache.filter { Date().timeIntervalSince($0.value.at) < cacheSeconds }
+                cache[windowID] = (Date(), terms)
+            }
+            return terms
+        } catch {
+            DebugLog.log("screen failed (window \(windowID)): \(error.localizedDescription)")
+            return []
         }
-        return nil
+    }
+
+    /// 語を取る割合。入力中のウインドウ : 同じディスプレイの一番上 : ほかのディスプレイの一番上
+    static let frontWeight = 3, sameDisplayWeight = 2, otherDisplayWeight = 1
+
+    /// 読むウインドウと、語を取る割合を決める。先頭は入力中のアプリのウインドウ、続いて各ディスプレイの一番上のウインドウ（重複なし）
+    static func targetWindows(frontPID: pid_t?) -> [(id: CGWindowID, weight: Int)] {
+        // CGWindowList は全部のディスプレイを通して手前から順に並ぶ
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return [] }
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(UInt32(ids.count), &ids, &count) == .success else { return [] }
+        // 主ディスプレイを先にする
+        let displays = ids.prefix(Int(count)).sorted { CGDisplayIsMain($0) != 0 && CGDisplayIsMain($1) == 0 }
+            .map { ($0, CGDisplayBounds($0)) }
+        let me = ProcessInfo.processInfo.processIdentifier
+        func area(_ r: CGRect) -> CGFloat { r.isNull ? 0 : r.width * r.height }
+
+        var front: CGWindowID?
+        var frontDisplay: CGDirectDisplayID?
+        var top: [CGDirectDisplayID: CGWindowID] = [:]
+        for w in list {
+            guard let pid = w[kCGWindowOwnerPID as String] as? pid_t, pid != me,   // OilVoice のパネル・設定画面は除く
+                  (w[kCGWindowLayer as String] as? Int) == 0,                      // 普通のウインドウだけ（メニューバー・Dock を除く）
+                  (w[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let b = w[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: b as CFDictionary),
+                  rect.width > 120, rect.height > 80,
+                  let id = w[kCGWindowNumber as String] as? CGWindowID else { continue }
+            // ウインドウがいちばん多く乗っているディスプレイ
+            let d = displays.max(by: { area(rect.intersection($0.1)) < area(rect.intersection($1.1)) })
+                .flatMap { area(rect.intersection($0.1)) > 0 ? $0.0 : nil }
+            if front == nil, pid == frontPID { front = id; frontDisplay = d }
+            if let d, top[d] == nil { top[d] = id }
+            if front != nil, top.count == displays.count { break }
+        }
+        var result: [(id: CGWindowID, weight: Int)] = front.map { [($0, frontWeight)] } ?? []
+        for (d, _) in displays {
+            guard let id = top[d], !result.contains(where: { $0.id == id }) else { continue }
+            result.append((id, d == frontDisplay ? sameDisplayWeight : otherDisplayWeight))
+        }
+        return result
+    }
+
+    /// 各ウインドウの語を、割合（weights）の数ずつ順番に取って並べる。どの画面の語も入り、入力欄に近い画面の語が多くなる。
+    /// あるウインドウの語が尽きたら、残りの枠はほかのウインドウの語で埋める
+    static func interleave(_ lists: [[String]], weights: [Int], limit: Int) -> [String] {
+        var out: [String] = []
+        var seen = Set<String>()
+        var next = [Int](repeating: 0, count: lists.count)
+        while out.count < limit, lists.indices.contains(where: { next[$0] < lists[$0].count }) {
+            for (k, l) in lists.enumerated() {
+                var taken = 0
+                while taken < max(1, weights[k]), next[k] < l.count, out.count < limit {
+                    let t = l[next[k]]
+                    next[k] += 1
+                    if seen.insert(t.lowercased()).inserted { out.append(t); taken += 1 }
+                }
+            }
+        }
+        return out
     }
 
     struct Failure: LocalizedError {
@@ -70,11 +139,7 @@ enum ScreenContext {
         var errorDescription: String? { message }
     }
 
-    private static func capture(windowID: CGWindowID) async throws -> CGImage {
-        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-        guard let window = content.windows.first(where: { $0.windowID == windowID }) else {
-            throw Failure(message: "ウインドウが見つかりません")
-        }
+    private static func capture(window: SCWindow) async throws -> CGImage {
         // そのウインドウだけを撮る（手前に重なった OilVoice のパネルなどは写らない）
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let config = SCStreamConfiguration()

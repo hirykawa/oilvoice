@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 
 /// マイクの音を 16 kHz モノラル float に変換して溜める。マイクは録音している間だけ開く。
-final class AudioRecorder {
+final class AudioRecorder: @unchecked Sendable {
     /// マイクを開くたびに作り直す。使い回すと、マイクが切り替わったあとに前のマイクの形式のまま
     /// installTap して例外で落ちる（48 kHz の外付けマイク → 16 kHz の USB スピーカーフォンなど）。
     private var engine = AVAudioEngine()
@@ -24,7 +24,18 @@ final class AudioRecorder {
     private let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(SpeechEngine.sampleRate),
                                        channels: 1, interleaved: false)!
 
-    private var isFeed: Bool { ProcessInfo.processInfo.environment["OILVOICE_FEED"] != nil }
+    /// マイクの代わりに流す音声ファイル（テスト・評価用）。OILVOICE_FEED で指定するか、評価が設定する
+    var feedURL: URL? = ProcessInfo.processInfo.environment["OILVOICE_FEED"].map { URL(fileURLWithPath: $0) }
+    /// 流す速さ（1 = 実時間）
+    var feedSpeed: Double = ProcessInfo.processInfo.environment["OILVOICE_FEED_SPEED"].flatMap(Double.init) ?? 1
+    /// ファイルを流し終えたとき（メインスレッドで呼ぶ）
+    var onFeedEnd: (() -> Void)?
+    /// 録音を始めてから最初の音が届いたとき（メインスレッドで呼ぶ）。Bluetooth などはマイクが開くまで時間がかかる
+    var onFirstBuffer: (() -> Void)?
+    private var startedAt: TimeInterval = 0
+    private var gotFirstBuffer = false
+
+    private var isFeed: Bool { feedURL != nil }
 
     static func requestPermission() async -> Bool {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -40,11 +51,24 @@ final class AudioRecorder {
         guard !engineRunning else { return }
         engine = AVAudioEngine()
         let input = engine.inputNode
+        let voiceProcessing = AppSettings.shared.voiceProcessing
+        if voiceProcessing {
+            // Apple の音声処理（雑音・エコー除去）。形式が変わるので、形式を読む前に入れる
+            do {
+                try input.setVoiceProcessingEnabled(true)
+                // 既定では再生中のほかの音を大きく下げるので、下げ幅を最小にする
+                input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
+            } catch {
+                DebugLog.log("recorder: voice processing unavailable: \(error.localizedDescription)")
+            }
+        }
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
             throw SpeechEngine.Failure(message: "マイクが見つかりません")
         }
         converter = AVAudioConverter(from: format, to: target)
+        // 音声処理を入れると多チャンネルになることがあるので、先頭のチャンネルだけでなく混ぜて 1 チャンネルにする
+        if voiceProcessing { converter?.downmix = true }
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             self?.handle(buffer)
@@ -56,7 +80,7 @@ final class AudioRecorder {
         configObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
         ) { [weak self] _ in self?.restartEngine() }
-        DebugLog.log("recorder: engine started, input \(format.sampleRate) Hz \(format.channelCount) ch, device \(AVCaptureDevice.default(for: .audio)?.localizedName ?? "?")")
+        DebugLog.log("recorder: engine started, input \(format.sampleRate) Hz \(format.channelCount) ch, voice processing \(voiceProcessing), device \(AVCaptureDevice.default(for: .audio)?.localizedName ?? "?")")
     }
 
     private func restartEngine() {
@@ -81,14 +105,19 @@ final class AudioRecorder {
         samples.reserveCapacity(16_000 * 60)
         lock.unlock()
         level = 0
-        // 前回までに覚えた声の大きさから、最初から適切な増幅率で始める
-        gain = Self.targetGain
-        // テスト用：OILVOICE_FEED に音声ファイルを指定すると、マイクの代わりに実時間で流す
-        if let feed = ProcessInfo.processInfo.environment["OILVOICE_FEED"] {
+        startedAt = ProcessInfo.processInfo.systemUptime
+        gotFirstBuffer = false
+        // テスト用：feedURL があれば、マイクの代わりにそのファイルを流す
+        if let feed = feedURL {
+            // 実際のマイクで覚えた声の大きさに左右されないように、毎回同じ状態から始める
+            Self.envelope = Self.initialEnvelope
+            gain = Self.targetGain
             isRunning = true
-            startFeed(URL(fileURLWithPath: feed))
+            startFeed(feed)
             return
         }
+        // 前回までに覚えた声の大きさから、最初から適切な増幅率で始める
+        gain = Self.targetGain
         isRunning = true
         do {
             try startEngine()
@@ -112,8 +141,13 @@ final class AudioRecorder {
     private func startFeed(_ url: URL) {
         feedStop = false
         Task.detached { [weak self] in
-            guard let all = try? await FileTranscriber.decode(url) else { DebugLog.log("feed: decode failed"); return }
+            guard let all = try? await FileTranscriber.decode(url) else {
+                DebugLog.log("feed: decode failed")
+                DispatchQueue.main.async { [weak self] in self?.onFeedEnd?() }
+                return
+            }
             DebugLog.log("feed: \(all.count) samples")
+            let pause = UInt64(100_000_000 / max(0.1, self?.feedSpeed ?? 1))
             var i = 0
             while i < all.count, let self, !self.feedStop {
                 let j = min(all.count, i + 1600)
@@ -125,8 +159,9 @@ final class AudioRecorder {
                 self.peak = max(self.peak, rms)
                 self.append(part)
                 i = j
-                try? await Task.sleep(nanoseconds: 100_000_000)
+                try? await Task.sleep(nanoseconds: pause)
             }
+            if let self, !self.feedStop { DispatchQueue.main.async { [weak self] in self?.onFeedEnd?() } }
         }
     }
 
@@ -152,6 +187,12 @@ final class AudioRecorder {
             if convertFailures % 50 == 1 { DebugLog.log("recorder: convert produced no frames (\(err?.localizedDescription ?? "0 frames"), in \(buffer.frameLength))") }
         }
         guard err == nil, let ch = out.floatChannelData?[0], out.frameLength > 0 else { return }
+        if !gotFirstBuffer {
+            gotFirstBuffer = true
+            let ms = Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1000)
+            DebugLog.log("recorder: first audio \(ms) ms after start")
+            DispatchQueue.main.async { [weak self] in self?.onFirstBuffer?() }
+        }
         let n = Int(out.frameLength)
         let p = UnsafeMutableBufferPointer(start: ch, count: n)
         applyGain(p)
@@ -170,9 +211,10 @@ final class AudioRecorder {
     // 直近の最大振幅を追い、話し声のピークが 0.3 前後になるように増幅する。
 
     /// 直近の最大振幅（ゆっくり下がる）。次の録音・次の起動にも引き継ぐ。
+    private static let initialEnvelope: Float = 0.01
     private static var envelope: Float = {
         let v = UserDefaults.standard.float(forKey: "micEnvelope")
-        return v > 0 ? min(v, 0.1) : 0.01
+        return v > 0 ? min(v, 0.1) : initialEnvelope
     }()
     private static var targetGain: Float { min(80, max(1, 0.3 / envelope)) }
     private(set) var gain: Float = 1
@@ -186,7 +228,17 @@ final class AudioRecorder {
         // 下げるときは速く（音割れ防止）、上げるときはなめらかに
         gain += (target - gain) * (target < gain ? 0.5 : 0.2)
         let g = gain
-        for i in p.indices { p[i] = max(-1, min(1, p[i] * g)) }
+        for i in p.indices { p[i] = Self.softLimit(p[i] * g) }
+    }
+
+    /// 0.6 までは素通しし、その先は tanh でなめらかに ±1 に収める。
+    /// 増幅しすぎた声を ±1 で切り捨てると波形の頭が潰れて子音が濁り、認識が崩れるため。
+    static func softLimit(_ x: Float) -> Float {
+        let t: Float = 0.6
+        let a = abs(x)
+        guard a > t else { return x }
+        let y = t + (1 - t) * tanh((a - t) / (1 - t))
+        return x < 0 ? -y : y
     }
 
     var count: Int { lock.lock(); defer { lock.unlock() }; return samples.count }
