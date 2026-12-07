@@ -54,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dictation.onHide = { [weak self] in self?.overlay.dismiss() }
         dictation.onActiveChanged = { [weak self] active in
             self?.hotkeys.sessionActive = active
+            self?.hotkeys.targetPid = active ? self?.dictation.target?.pid : nil
             self?.statusItem.button?.image = NSImage(systemSymbolName: active ? "waveform.circle.fill" : "waveform",
                                                      accessibilityDescription: AppInfo.name)
         }
@@ -94,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func toggle() {
-        if dictation.isActive { dictation.confirm() } else { dictation.start() }
+        if dictation.phase == .listening || dictation.isFinishing { dictation.confirm() } else { dictation.start() }
     }
 
     /// モデルを揃えて読み込む

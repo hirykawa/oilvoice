@@ -10,26 +10,26 @@ final class DictationController: ObservableObject {
     @Published private(set) var partialText = ""
     @Published private(set) var level: Float = 0
     @Published private(set) var willSend = false
+    /// 入力先から別のアプリに移っているとき、入力先のアプリ名（パネルに「→ Slack に入力します」と出す）
+    @Published private(set) var elsewhereTarget: String?
 
     private let engine = SpeechEngine.shared
     private let settings = AppSettings.shared
     private let recorder = AudioRecorder()
-    private var detector: SpeechEngine.LiveDetector?
     private var timer: Timer?
     private var busy = false
     private var finishing = false
     private var generation = 0
 
-    // asr キューの上だけで触る
-    private var pushed = 0
-    private var committedParts: [String] = []
-    private var committedEnd = 0
-    private var lastPartialAt = 0
+    /// 認識（engine.queue の上だけで触る）
+    private var transcriber: LiveTranscriber?
+    /// 辞書の語（画面の語を足す前）
     private var keywords = ""
-    private var alpha = 2.0
-    private var guardKeywords = true
     /// 入力を始めたときの入力先（AI 整形に参考として渡す）
     private var context: InputContext?
+    /// 入力を始めたときの入力欄。話している間に別の画面に移っても、ここに入れる
+    private(set) var target: InsertTarget?
+    private var activationObserver: NSObjectProtocol?
 
     /// 評価用：確定した文字（整形・入力の前）を受け取る。これがあると AI 整形も入力もしない
     var onResult: ((String) -> Void)?
@@ -39,10 +39,12 @@ final class DictationController: ObservableObject {
     var onActiveChanged: ((Bool) -> Void)?
 
     var isActive: Bool { phase != .idle }
+    var isFinishing: Bool { if case .finishing = phase { return true }; return false }
 
     // MARK: - 開始
 
     func start() {
+        if case .error = phase { reset() }   // 入力できなかった知らせが出ていても、すぐ次を始められる
         guard phase == .idle else { return }
         guard engine.isLoaded else {
             phase = .error("モデルを準備中です。メニューバーの OilVoice から状態を確認してください。")
@@ -59,11 +61,22 @@ final class DictationController: ObservableObject {
         // 評価で比べるために、環境変数で上書きできる（OILVOICE_ALPHA=3、OILVOICE_GUARD=0、OILVOICE_NO_DICT=1）
         let env = ProcessInfo.processInfo.environment
         keywords = env["OILVOICE_NO_DICT"] != nil ? "" : settings.keywordsString
-        alpha = env["OILVOICE_ALPHA"].flatMap(Double.init) ?? settings.keywordsAlpha
-        guardKeywords = env["OILVOICE_GUARD"] != "0"
+        let alpha = env["OILVOICE_ALPHA"].flatMap(Double.init) ?? settings.keywordsAlpha
+        let guardKeywords = env["OILVOICE_GUARD"] != "0"
         // パネルを出す前（フォーカスがまだ入力欄にあるうち）に読む
         context = AIFormatter.isAvailable(settings) && onResult == nil
             ? InputContext.capture(includeText: settings.aiSendSurroundingText) : nil
+        target = AppInfo.isTestMode || onResult != nil ? nil : InsertTarget.capture()
+        elsewhereTarget = nil
+        DebugLog.log("target: \(target?.appName ?? "none"), element \(target?.element != nil), window \(target?.windowTitle != nil)")
+        if let target {
+            activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                guard let self else { return }
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                self.elsewhereTarget = app?.processIdentifier == target.pid ? nil : (target.appName ?? "元のアプリ")
+            }
+        }
         recorder.onFirstBuffer = { [weak self, gen = generation] in
             // 起動音はマイクが実際に開いてから鳴らす（Bluetooth などは開くまでに時間がかかり、その間の声が落ちるため）
             guard let self, gen == self.generation, self.phase == .listening else { return }
@@ -82,19 +95,9 @@ final class DictationController: ObservableObject {
         if settings.useScreenContext, !AppInfo.isTestMode {
             collectScreenTerms()
         }
-        engine.queue.async { [self] in
-            lastLoggedHalfSecond = -1
-            pushed = 0
-            committedParts = []
-            committedEnd = 0
-            lastPartialAt = 0
-            fixedText = ""
-            chunkEnd = 0
-            pauses = []
-            lastVoice = 0
-            tailText = ""
-            do { detector = try SpeechEngine.LiveDetector(engine: engine) }
-            catch { detector = nil; DebugLog.log("detector failed: \(error.localizedDescription)") }
+        engine.queue.async { [self, keywords] in
+            transcriber = LiveTranscriber(engine: engine, recorder: recorder, settings: settings,
+                                          keywords: keywords, alpha: alpha, guardKeywords: guardKeywords)
         }
         phase = .listening
         onShow?()
@@ -117,7 +120,7 @@ final class DictationController: ObservableObject {
             // 届くまでに次の入力が始まっていたら使わない（generation はメインで変わるので、メインで確かめる）
             DispatchQueue.main.async {
                 guard gen == self.generation, self.phase != .idle else { return }
-                self.engine.queue.async { self.keywords = merged }
+                self.engine.queue.async { self.transcriber?.keywords = merged }
             }
             DebugLog.log("screen terms: " + (AppInfo.isDev ? terms.joined(separator: " / ") : "\(terms.count)"))
         }
@@ -130,7 +133,11 @@ final class DictationController: ObservableObject {
         let gen = generation
         engine.queue.async { [weak self] in
             guard let self else { return }
-            let (committed, partial, autoSend) = self.process(final: false)
+            guard let u = self.transcriber?.step() else {
+                DispatchQueue.main.async { self.busy = false }
+                return
+            }
+            let (committed, partial, autoSend) = (u.fixed, u.tail, u.autoSend)
             DispatchQueue.main.async {
                 self.busy = false
                 guard gen == self.generation, self.phase == .listening else { return }
@@ -142,140 +149,6 @@ final class DictationController: ObservableObject {
             }
         }
     }
-
-    /// 認識の進め方
-    /// - 話している途中：約 3 秒ごとに静かな瞬間で区切り、「文の頭からそこまで」をまとめて認識して表示を固定（fixedText）。
-    ///   その間に 0.2 秒ごとに認識し直すのは、区切りより後ろの末尾（tail）だけ。
-    /// - 文の切れ目（VAD が息継ぎを検出）：その文の音声全体をまとめて認識し直して確定する。
-    /// - 確定（final）：まだ切れ目が来ていない文も、まとめて認識し直す。
-    /// asr キューの上で呼ぶ。戻り値：（固定した文字、変わりうる末尾、自動送信するか）
-    private func process(final: Bool) -> (String, String, Bool) {
-        guard let detector else { return ("", "", false) }
-        let sr = SpeechEngine.sampleRate
-        let n = recorder.count
-        if n > pushed {
-            let chunk = recorder.slice(pushed, n)
-            chunk.withUnsafeBufferPointer { detector.push($0) }
-            pushed = n
-        }
-        if final { detector.end() }
-
-        func recognize(_ from: Int, _ to: Int) -> String {
-            guard to - from > sr * 3 / 10 else { return "" }
-            let audio = recorder.slice(from, to)
-            guard let t = try? audio.withUnsafeBufferPointer({ try engine.transcribeOnQueue($0, keywords: keywords, alpha: alpha, guardKeywords: guardKeywords) }) else { return "" }
-            return TextFormatter.clean(t, settings: settings)
-        }
-
-        /// committedEnd 〜 end を丸ごと認識し直して確定する（長くなったときと、最後だけ）
-        func commit(until end: Int, why: String) {
-            let c = recognize(committedEnd, end)
-            if !c.isEmpty { committedParts.append(c) }
-            DebugLog.log(String(format: "commit %.1f-%.1fs (%@): ", Double(committedEnd) / 16000, Double(end) / 16000, why) + c)
-            committedEnd = end
-            chunkEnd = end
-            fixedText = ""
-            tailText = ""
-            lastPartialAt = 0
-            pauses.removeAll { $0 <= end }
-        }
-
-        // 息継ぎ（VAD の区間の終わり）は確定には使わず、区切り候補と「声がしていた位置」として覚える
-        var paused = false
-        for (_, e) in detector.takeNewRegions() {
-            let b = min(n, Int(e * Double(sr)))
-            lastVoice = max(lastVoice, b)
-            if b > committedEnd { pauses.append(b) }
-            paused = true
-        }
-        let speaking = detector.speakingStart()
-        if speaking != nil { lastVoice = n }
-        if n / 8000 != lastLoggedHalfSecond {
-            lastLoggedHalfSecond = n / 8000
-            DebugLog.log(String(format: "tick: %.1fs audio, unit %.1fs, tail %.1fs, peakRMS %.4f, gain %.0f, speaking %@", Double(n) / 16000, Double(n - committedEnd) / 16000, Double(n - chunkEnd) / 16000, recorder.takePeak(), recorder.gain, speaking.map { String(format: "%.2f", $0) } ?? "no"))
-        }
-
-        if final {
-            // 話し終わってからの無音は含めない（増幅した雑音から言葉をでっち上げないように）
-            let end: Int
-            if lastVoice > committedEnd { end = min(n, lastVoice + sr * 2 / 5) }
-            else if committedParts.isEmpty { end = n }   // VAD が一度も声を拾わなかったときの保険
-            else { end = committedEnd }
-            if end > committedEnd { commit(until: end, why: "final") }
-        } else {
-            // 20 秒を超えたら、手前の息継ぎ（なければいちばん静かな瞬間）までを確定する
-            if n - committedEnd > sr * 20 {
-                let cut = pauses.last(where: { $0 - committedEnd >= sr * 5 && $0 < n - sr / 2 })
-                    ?? quietestPoint(from: committedEnd + sr * 10, to: n - sr)
-                commit(until: cut, why: "long")
-            }
-            if paused, speaking == nil, n - committedEnd > sr * 3 / 10 {
-                // 息継ぎしたら、ここまでの文全体を認識し直して表示を更新（確定はしない）
-                fixedText = recognize(committedEnd, n)
-                chunkEnd = n
-                tailText = ""
-                lastPartialAt = n
-                DebugLog.log("pause: \(fixedText)")
-            } else if n - chunkEnd > sr * 3 {
-                // 末尾が 3 秒を超えたら、静かな瞬間で区切り、頭からそこまでをまとめて認識して固定
-                let cut = quietestPoint(from: chunkEnd + sr * 2, to: n - sr * 3 / 10)
-                fixedText = stripPeriod(recognize(committedEnd, cut))
-                chunkEnd = cut
-                lastPartialAt = 0
-                DebugLog.log("fixed: \(fixedText)")
-            }
-            // 末尾だけを認識し直す
-            if n - chunkEnd > sr / 4, n - lastPartialAt >= sr / 5 {
-                tailText = recognize(chunkEnd, n)
-                lastPartialAt = n
-            } else if n - chunkEnd <= sr / 4 {
-                tailText = ""
-            }
-        }
-
-        // つなぎ目に句点は足さない（句読点はモデルが文全体を見て付けたものだけ）
-        let fixed = TextFormatter.concat(committedParts + [fixedText])
-        let tail = final ? "" : tailText
-        // 「送信して」で言い終えて息継ぎしたら、自動で送信
-        var autoSend = false
-        if !final, paused, speaking == nil, tail.isEmpty, settings.autoSendEnabled {
-            autoSend = TextFormatter.extractSendCommand(fixed, settings: settings).1
-        }
-        return (fixed, tail, autoSend)
-    }
-
-    /// 文の途中で区切ったので、末尾の句点は外す
-    private func stripPeriod(_ s: String) -> String {
-        var t = s
-        while let l = t.last, "。．.".contains(l) { t.removeLast() }
-        return t
-    }
-
-    private var fixedText = ""
-    private var pauses: [Int] = []
-    private var lastVoice = 0
-    private var chunkEnd = 0
-    private var tailText = ""
-    private var lastLoggedHalfSecond = -1
-
-    /// [from, to) の中で、いちばん静かな 0.1 秒の中心（単語の途中で切らないため）。後ろ寄りを少し優先する
-    private func quietestPoint(from: Int, to: Int) -> Int {
-        let audio = recorder.slice(from, to)
-        let frame = 1600, hop = 320
-        guard audio.count > frame else { return to }
-        var best = to, bestScore = Float.greatestFiniteMagnitude
-        var i = 0
-        while i + frame <= audio.count {
-            var e: Float = 0
-            for j in i..<(i + frame) { e += audio[j] * audio[j] }
-            // 後ろほど少し有利に（なるべく長く確定して、窓を短く保つ）
-            let score = e * (1.2 - 0.4 * Float(i) / Float(audio.count))
-            if score < bestScore { bestScore = score; best = from + i + frame / 2 }
-            i += hop
-        }
-        return best
-    }
-
 
     /// 評価用：マイクの代わりに音声ファイルを流し、流し終えたら確定する
     func startFeeding(_ url: URL, speed: Double) {
@@ -298,15 +171,8 @@ final class DictationController: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [self] in
             recorder.stop()
             engine.queue.async { [self] in
-                var (text, _, _) = process(final: true)
-                if text.isEmpty, recorder.count > SpeechEngine.sampleRate / 2 {
-                    // VAD が拾わなかったときは全体をそのまま認識
-                    let all = recorder.slice(0)
-                    if let t = try? all.withUnsafeBufferPointer({ try engine.transcribeOnQueue($0, keywords: keywords, alpha: alpha, guardKeywords: guardKeywords) }) {
-                        text = TextFormatter.clean(t, settings: settings)
-                    }
-                }
-                detector = nil
+                let text = transcriber?.finish() ?? ""
+                transcriber = nil
                 DispatchQueue.main.async { self.deliver(text, gen: gen) }
             }
         }
@@ -349,30 +215,40 @@ final class DictationController: ObservableObject {
     }
 
     private func insert(_ text: String, send: Bool) {
-        DebugLog.log("insert send=\(send): \(text)")
+        DebugLog.log("insert send=\(send): " + DebugLog.userText(text))
+        let target = self.target
         reset()
         // テストモードでは入力欄に貼り付けない
         if AppInfo.isTestMode { return }
         // オーバーレイが消えてから入力する
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
-            if text.isEmpty {
-                if send { TextInserter.postKey(36, flags: []) }
-            } else {
-                switch self.settings.insertMethod {
-                case .type: TextInserter.type(text, thenPressReturn: send)
-                case .paste: TextInserter.insert(text, thenPressReturn: send)
-                }
+            TextInserter.deliver(text, to: target, method: self.settings.insertMethod, send: send) { [weak self] landed in
+                guard let self, !landed, !text.isEmpty else { return }
+                self.notify("元の入力欄に入れられなかったので、クリップボードにコピーしました（⌘V で貼り付け）")
             }
             History.shared.add(text)
         }
         if settings.playSounds { NSSound(named: send ? "Pop" : "Morse")?.play() }
     }
 
+    /// 入力が終わった後の知らせを、パネルに少しだけ出す
+    private func notify(_ message: String) {
+        guard phase == .idle else { return }
+        phase = .error(message)
+        onShow?()
+        if settings.playSounds { NSSound(named: "Basso")?.play() }
+        let gen = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+            guard let self, gen == self.generation, case .error = self.phase else { return }
+            self.reset()
+        }
+    }
+
     func cancel() {
         guard phase != .idle else { return }
         DebugLog.log("cancel")
         recorder.stop()
-        engine.queue.async { [self] in detector = nil }
+        engine.queue.async { [self] in transcriber = nil }
         reset()
     }
 
@@ -384,6 +260,9 @@ final class DictationController: ObservableObject {
         finishing = false
         phase = .idle
         level = 0
+        target = nil
+        elsewhereTarget = nil
+        if let o = activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(o); activationObserver = nil }
         onHide?()
         onActiveChanged?(false)
     }

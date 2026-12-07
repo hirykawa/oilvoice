@@ -5,7 +5,7 @@ import SwiftUI
 final class OverlayPanel: NSPanel {
     private let controller: DictationController
     private var hosting: NSHostingView<OverlayView>!
-    private var anchorTop: CGFloat = 0
+    /// 入力欄の下に出したか（下に出したときは上の辺、上に出したときは下の辺を動かさずに伸ばす）
     private var anchorBelow = true
     static let width: CGFloat = 440
 
@@ -22,7 +22,7 @@ final class OverlayPanel: NSPanel {
         becomesKeyOnlyIfNeeded = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         isMovableByWindowBackground = true
-        appearance = NSAppearance(named: .aqua)
+        appearance = NSAppearance(named: .darkAqua)
         hosting = NSHostingView(rootView: OverlayView(controller: controller, onResize: { [weak self] h in self?.resize(h) }))
         hosting.frame = NSRect(x: 0, y: 0, width: Self.width, height: 140)
         contentView = hosting
@@ -41,18 +41,15 @@ final class OverlayPanel: NSPanel {
             let x = min(max(caret.minX - 24, vf.minX + 8), vf.maxX - size.width - 8)
             if caret.minY - size.height - 10 > vf.minY {
                 anchorBelow = true
-                anchorTop = caret.minY - 10
-                origin = NSPoint(x: x, y: anchorTop - size.height)
+                origin = NSPoint(x: x, y: caret.minY - 10 - size.height)
             } else {
                 anchorBelow = false
-                anchorTop = caret.maxY + 10
-                origin = NSPoint(x: x, y: anchorTop)
+                origin = NSPoint(x: x, y: caret.maxY + 10)
             }
         } else {
             let vf = screen.visibleFrame
             anchorBelow = false
-            anchorTop = vf.minY + 120
-            origin = NSPoint(x: vf.midX - size.width / 2, y: anchorTop)
+            origin = NSPoint(x: vf.midX - size.width / 2, y: vf.minY + 120)
         }
         setFrame(NSRect(origin: origin, size: size), display: true)
         alphaValue = 0
@@ -67,14 +64,15 @@ final class OverlayPanel: NSPanel {
         })
     }
 
-    /// 文字が増えたら高さを伸ばす（カーソル側の辺は動かさない）
+    /// 文字が増えたら高さを伸ばす（カーソル側の辺は動かさない）。
+    /// 出したときの位置ではなく今の位置から伸ばすので、話している途中にマウスで動かしても引き戻さない
     private func resize(_ height: CGFloat) {
         guard isVisible else { return }
         let h = min(max(120, height), 360)
         guard abs(frame.height - h) > 1 else { return }
         DebugLog.log("overlay: resize \(h)")
         var f = frame
-        if anchorBelow { f.origin.y = anchorTop - h } else { f.origin.y = anchorTop }
+        if anchorBelow { f.origin.y = frame.maxY - h }
         f.size.height = h
         setFrame(f, display: true, animate: false)
     }
@@ -89,10 +87,18 @@ struct OverlayView: View {
         case .finishing(let m): return AttributedString(m)
         case .error: return AttributedString("")
         default:
+            if let app = controller.elsewhereTarget {
+                var a = AttributedString("→ ")
+                var b = AttributedString(app)
+                b.foregroundColor = Color.white
+                a += b
+                a += AttributedString(controller.willSend ? " に入力して送信します" : " に入力します（ショートカットで確定）")
+                return a
+            }
             if controller.willSend { return AttributedString("話し終えると送信します") }
             var a = AttributedString("最後に")
             var b = AttributedString("「送信して」")
-            b.foregroundColor = Color.black.opacity(0.8)
+            b.foregroundColor = Color.white
             a += b
             a += AttributedString("と言って送信")
             return AppSettings.shared.autoSendEnabled ? a : AttributedString("Return で入力・Esc で取り消し")
@@ -101,7 +107,7 @@ struct OverlayView: View {
 
     private var body_text: Text {
         if case .error(let m) = controller.phase {
-            return Text(m).foregroundColor(Color(red: 0.75, green: 0.35, blue: 0.0))
+            return Text(m).foregroundColor(Color(red: 1.0, green: 0.72, blue: 0.35))
         }
         // オイルの黄色。声が大きいほど明るく
         let dot = Text(Image(systemName: "circle.fill"))
@@ -109,13 +115,13 @@ struct OverlayView: View {
             .font(.system(size: 15))
         if controller.committedText.isEmpty && controller.partialText.isEmpty {
             if case .listening = controller.phase {
-                return Text("話してください  ").foregroundColor(.black.opacity(0.35)) + dot
+                return Text("話してください  ").foregroundColor(.white.opacity(0.5)) + dot
             }
             return Text("")
         }
-        var t = Text(controller.committedText).foregroundColor(.black.opacity(0.88))
+        var t = Text(controller.committedText).foregroundColor(.white)
         if !controller.partialText.isEmpty {
-            t = t + Text(controller.committedText.isEmpty ? "" : "") + Text(controller.partialText).foregroundColor(.black.opacity(0.6))
+            t = t + Text(controller.committedText.isEmpty ? "" : "") + Text(controller.partialText).foregroundColor(.white.opacity(0.68))
         }
         if case .listening = controller.phase { t = t + Text("  ") + dot }
         return t
@@ -145,16 +151,16 @@ struct OverlayView: View {
                 Button(action: { controller.cancel() }) {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(.black.opacity(0.55))
+                        .foregroundColor(.white.opacity(0.7))
                         .frame(width: 20, height: 20)
-                        .background(Circle().fill(Color.black.opacity(0.1)))
+                        .background(Circle().fill(Color.white.opacity(0.15)))
                 }
                 .buttonStyle(.plain)
                 .help("取り消し（Esc）")
                 Spacer()
                 Text(hint)
                     .font(.system(size: 12.5))
-                    .foregroundColor(.black.opacity(0.45))
+                    .foregroundColor(.white.opacity(0.68))
                     .lineLimit(1)
                 Spacer()
                 Button(action: { controller.confirm() }) {
@@ -173,26 +179,26 @@ struct OverlayView: View {
         }
         .frame(width: OverlayPanel.width)
         .background(
-            // 白のすりガラス（後ろがうっすら透ける）
+            // 暗いすりガラス：後ろの色と形は透けて見え、後ろの文字は読めないくらいにぼかす。白い文字がどんな背景でもくっきり読める
             ZStack {
                 FrostedGlass()
-                LinearGradient(colors: [Color.white.opacity(0.72), Color.white.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                Color(red: 0.11, green: 0.11, blue: 0.12).opacity(0.55)
             }
         )
-        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Color.black.opacity(0.08), lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .onPreferenceChange(HeightKey.self) { h in onResize(h + 56) }
     }
 }
 
-/// 後ろをぼかす下地（明るい見た目で固定）
+/// 後ろをぼかす下地（暗い見た目で固定）
 private struct FrostedGlass: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let v = NSVisualEffectView()
-        v.material = .popover
+        v.material = .hudWindow
         v.blendingMode = .behindWindow
         v.state = .active
-        v.appearance = NSAppearance(named: .aqua)
+        v.appearance = NSAppearance(named: .darkAqua)
         return v
     }
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}

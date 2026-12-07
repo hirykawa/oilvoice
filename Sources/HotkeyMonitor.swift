@@ -14,6 +14,8 @@ final class HotkeyMonitor {
     var onCancel: (() -> Void)?
     /// 入力中（オーバーレイ表示中）か
     var sessionActive = false
+    /// 入力先のアプリ。ここから別のアプリに移っている間は、Return / Esc をそのアプリに渡す
+    var targetPid: pid_t?
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
@@ -93,14 +95,16 @@ final class HotkeyMonitor {
             let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
             let plain = (mods & ~CGEventFlags.maskSecondaryFn.rawValue) == 0
 
+            // 別のアプリで作業している間は、Return / Esc を横取りしない（確定はショートカットかパネルのボタンで）
+            let elsewhere = targetPid.map { NSWorkspace.shared.frontmostApplication?.processIdentifier != $0 } ?? false
             if sessionActive {
-                if (code == 36 || code == 76) && plain {
+                if (code == 36 || code == 76) && plain && !elsewhere {
                     DebugLog.log("hotkey: Return during session")
                     swallowKeyUp.insert(code)
                     if !isRepeat { fire(onConfirm) }
                     return nil
                 }
-                if code == 53 {
+                if code == 53 && !elsewhere {
                     swallowKeyUp.insert(code)
                     if !isRepeat { fire(onCancel) }
                     return nil
@@ -128,7 +132,7 @@ final class HotkeyMonitor {
                         // 2回目は入力欄に渡さない（1回目はそのまま渡っている）
                         swallowKeyUp.insert(code)
                         // Space の1回目で入った空白を消す
-                        if code == 49 { TextInserter.postKey(51, flags: []) }
+                        if code == 49 { SyntheticKeys.press(SyntheticKeys.deleteKey) }
                         fire(onTrigger)
                         return nil
                     }

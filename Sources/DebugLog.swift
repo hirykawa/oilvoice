@@ -20,4 +20,9 @@ enum DebugLog {
             }
         }
     }
+
+    /// 話した文字をログに書くときに通す。製品版のログは平文で残るので、中身は開発版でだけ書き、製品版では文字数だけにする
+    static func userText(_ s: String) -> String {
+        AppInfo.isDev ? s : "(\(s.count) chars)"
+    }
 }

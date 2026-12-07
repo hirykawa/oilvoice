@@ -20,14 +20,7 @@ struct InputContext {
     var isEmpty: Bool { (appName ?? "").isEmpty && (textBefore ?? "").isEmpty }
 
     private static func textBeforeCaret() -> String? {
-        let system = AXUIElementCreateSystemWide()
-        var focused: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-              let el = focused else { return nil }
-        let element = el as! AXUIElement
-        var subrole: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole) == .success,
-           (subrole as? String) == (kAXSecureTextFieldSubrole as String) { return nil }
+        guard let element = AX.focusedElement(), !AX.isSecureField(element) else { return nil }
 
         var rangeValue: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeValue) == .success,
