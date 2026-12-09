@@ -68,14 +68,6 @@ struct InsertTarget {
         return !list.contains { ($0[kCGWindowOwnerPID as String] as? pid_t) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }
     }
 
-    /// Web ページの中の入力欄か（直接書き込むと、見た目だけ変わってページ側が気づかないことがある）
-    var isWebContent: Bool {
-        guard let element else { return false }
-        var names: CFArray?
-        guard AXUIElementCopyAttributeNames(element, &names) == .success, let list = names as? [String] else { return false }
-        return list.contains("AXDOMClassList") || list.contains("AXDOMIdentifier")
-    }
-
     /// このアプリ・ウインドウ・入力欄を前面に出してフォーカスする
     func focus() {
         AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)

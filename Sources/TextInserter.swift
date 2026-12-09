@@ -6,10 +6,9 @@ import Carbon
 enum TextInserter {
     /// 音声入力を始めたときの入力欄に文字を入れる。
     /// フォーカスがそのままなら、いつもの方法（キー入力か ⌘V）で入れる。
-    /// 別の画面に移っていたら：
-    /// 1. 送信しないときは、アクセシビリティで入力欄に直接書き込む（画面を切り替えない）
-    /// 2. だめなら、元の入力欄を一瞬前面に出して入れ、今いる場所にフォーカスを戻す
-    /// 3. 入力欄が消えた・中身が変わった・別の操作スペースにあるときは、クリップボードに残す
+    /// 別の画面に移っていたら、元の入力欄を前面に出して入れ、そのまま入力欄にフォーカスを置いておく
+    /// （続けて手で直したり書き足したりできるように、今いた場所には戻さない）。
+    /// 入力欄が消えた・中身が変わった・別の操作スペースにあるときは、クリップボードに残す。
     /// completion には、入ったか（false ならクリップボードに残した）を返す。メインスレッドで呼ぶ
     static func deliver(_ text: String, to target: InsertTarget?, method: InsertMethod, send: Bool,
                         completion: @escaping (Bool) -> Void) {
@@ -35,46 +34,19 @@ enum TextInserter {
                      + "\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?")")
         guard target.isRunning, target.elementIsAlive else { giveUp("target is gone"); return }
         guard target.windowIsSame else { giveUp("target window changed"); return }
+        guard !target.isOffScreen else { giveUp("target is in another space"); return }
 
-        /// 2. 元の入力欄を前面に出して入れ、今いる場所に戻す
-        func refocusAndInsert() {
-            guard !target.isOffScreen else { giveUp("target is in another space"); return }
-            let back = InsertTarget.capture()
-            target.focus()
-            waitUntil(Date().addingTimeInterval(0.6), { target.isFocused }) { ok in
-                guard ok else { back?.focus(); giveUp("could not focus target"); return }
-                DebugLog.log("deliver: refocused \(target.appName ?? "?")")
-                // フォーカスが落ち着くのを少し待ってから入れる
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                    here { landed in
-                        // 送ったキー（Return を含む）が届き終わるまで待ってから戻す
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                            back?.focus()
-                            DebugLog.log("deliver: returned focus to \(back?.appName ?? "?")")
-                            completion(landed)
-                        }
-                    }
-                }
+        let back = InsertTarget.capture()
+        target.focus()
+        waitUntil(Date().addingTimeInterval(0.6), { target.isFocused }) { ok in
+            // 前に出せなかったときは、中途半端な状態にせず今いた場所に戻す
+            guard ok else { back?.focus(); giveUp("could not focus target"); return }
+            DebugLog.log("deliver: refocused \(target.appName ?? "?")")
+            // フォーカスが落ち着くのを少し待ってから入れる
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                here(completion)
             }
         }
-
-        // 1. 直接書き込む（送信するときは Return を押すのにフォーカスが要るので使わない）
-        if !send, !text.isEmpty, let el = target.element, !target.isWebContent, let before = snapshot(el) {
-            let r = AXUIElementSetAttributeValue(el, kAXSelectedTextAttribute as CFString, text as CFString)
-            if r == .success {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                    if snapshot(el) != before {
-                        DebugLog.log("deliver: ok (accessibility, in background)")
-                        completion(true)
-                    } else {
-                        refocusAndInsert()
-                    }
-                }
-                return
-            }
-            DebugLog.log("deliver: direct write failed (\(r.rawValue))")
-        }
-        refocusAndInsert()
     }
 
     private static func waitUntil(_ deadline: Date, _ cond: @escaping () -> Bool, then: @escaping (Bool) -> Void) {
