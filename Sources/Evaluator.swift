@@ -26,7 +26,7 @@ final class Evaluator {
     init(dictation: DictationController, directory: String) {
         self.dictation = dictation
         self.directory = URL(fileURLWithPath: (directory as NSString).expandingTildeInPath)
-        speed = ProcessInfo.processInfo.environment["OILVOICE_FEED_SPEED"].flatMap(Double.init) ?? 4
+        speed = AppInfo.feedSpeed ?? 4
     }
 
     func run() {
@@ -51,11 +51,10 @@ final class Evaluator {
     }
 
     private var settingsSummary: String {
-        let env = ProcessInfo.processInfo.environment
         let s = AppSettings.shared
-        let dict = env["OILVOICE_NO_DICT"] != nil ? 0 : s.dictionary.filter(\.boost).count
-        let alpha = env["OILVOICE_ALPHA"].flatMap(Double.init) ?? s.keywordsAlpha
-        return "model \(s.modelVariant.rawValue), 辞書 \(dict) 語, alpha \(alpha), guard \(env["OILVOICE_GUARD"] != "0"), "
+        let dict = AppInfo.noDictionaryBoost ? 0 : s.effectiveDictionary.filter(\.boost).count
+        let alpha = AppInfo.alphaOverride ?? s.keywordsAlpha
+        return "model \(s.modelVariant.rawValue), 辞書 \(dict) 語, alpha \(alpha), guard \(AppInfo.guardKeywords), "
             + "フィラー除去 \(s.removeFillers), 速さ \(speed)x"
     }
 

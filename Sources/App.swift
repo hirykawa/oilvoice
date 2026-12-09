@@ -5,7 +5,7 @@ import SwiftUI
 @main
 enum Main {
     static func main() {
-        if let p = ProcessInfo.processInfo.environment["OILVOICE_SCREEN_DUMP"] { ScreenContext.dump(path: p) }
+        if let p = AppInfo.screenDumpPath { ScreenContext.dump(path: p) }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
@@ -29,7 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
-        if let tab = ProcessInfo.processInfo.environment["OILVOICE_OPEN_SETTINGS"] { SettingsView.initialTab = Int(tab) ?? 0 }
+        if let tab = AppInfo.openSettingsTab { SettingsView.initialTab = tab }
         speech_log_set(nil, nil)
 
         statusItem = NSStatusBar.system.statusItem(withLength: AppInfo.isDev ? NSStatusItem.variableLength : NSStatusItem.squareLength)
@@ -73,7 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if !testMode { Task { _ = await AudioRecorder.requestPermission() } }
         // 画面の文字を手がかりにする（既定でオン）：画面収録の許可を一度だけ尋ねる。断られたら、設定画面から許可できる
-        if !testMode, AppSettings.shared.useScreenContext, ProcessInfo.processInfo.environment["OILVOICE_FEED"] == nil,
+        if !testMode, AppSettings.shared.useScreenContext,
            !ScreenContext.hasPermission, !UserDefaults.standard.bool(forKey: "screenCapturePrompted") {
             UserDefaults.standard.set(true, forKey: "screenCapturePrompted")
             CGRequestScreenCaptureAccess()
@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         prepareModel()
         if !testMode { MainActor.assumeIsolated { Updater.shared.start() } }
-        if ProcessInfo.processInfo.environment["OILVOICE_OPEN_SETTINGS"] != nil { openSettings() }
+        if AppInfo.openSettingsTab != nil { openSettings() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -111,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 await MainActor.run {
                     mm.state = .ready; mm.objectWillChange.send()
                     if let dir = AppInfo.evalDirectory { Evaluator(dictation: self.dictation, directory: dir).run() }
-                    else if ProcessInfo.processInfo.environment["OILVOICE_AUTOSTART"] != nil { self.dictation.start() }
+                    else if AppInfo.autoStart { self.dictation.start() }
                 }
             } catch {
                 if AppInfo.evalDirectory != nil {
@@ -192,9 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func copyHistory(_ sender: NSMenuItem) {
-        guard let t = sender.representedObject as? String else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(t, forType: .string)
+        if let t = sender.representedObject as? String { Pasteboard.copy(t) }
     }
 
     @objc func openSettings() {
@@ -265,6 +263,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             w.center()
         }
+        // 閉じたら、ほかに開いている窓がなければ Dock から消す（窓は使い回すので、知らせは作ったときに一度だけ受ける）
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
+            DispatchQueue.main.async {
+                let others = NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) && $0 !== w && $0.styleMask.contains(.titled) }
+                if others.isEmpty { NSApp.setActivationPolicy(.accessory) }
+            }
+        }
         bringToFront(w)
         return w
     }
@@ -275,13 +280,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate()
         w.makeKeyAndOrderFront(nil)
         w.orderFrontRegardless()
-        // 閉じたら Dock から消す
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
-            DispatchQueue.main.async {
-                let others = NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) && $0 !== w && $0.styleMask.contains(.titled) }
-                if others.isEmpty { NSApp.setActivationPolicy(.accessory) }
-            }
-        }
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

@@ -31,8 +31,8 @@ struct Hotkey: Codable, Equatable {
         anySide = try c.decodeIfPresent(Bool.self, forKey: .anySide) ?? false
     }
 
-    static let returnDoubleTap = Hotkey(kind: .doubleTap, keyCode: 36, modifiers: 0, label: "Return")
-    static let spaceDoubleTap = Hotkey(kind: .doubleTap, keyCode: 49, modifiers: 0, label: "Space")
+    static let returnDoubleTap = Hotkey(kind: .doubleTap, keyCode: KeyCode.returnKey, modifiers: 0, label: "Return")
+    static let spaceDoubleTap = Hotkey(kind: .doubleTap, keyCode: KeyCode.space, modifiers: 0, label: "Space")
     static let `default` = spaceDoubleTap
 
     var display: String {
@@ -96,21 +96,6 @@ struct Hotkey: Codable, Equatable {
         if let n = names[code] { return n }
         if let c = characters, !c.isEmpty { return c.uppercased() }
         return "Key\(code)"
-    }
-}
-
-/// 辞書の1項目。表記と、その読み（カンマ区切り、空なら表記のまま認識させる）
-struct DictionaryEntry: Codable, Identifiable, Equatable, Hashable {
-    var id = UUID()
-    var written: String
-    var readings: String
-    /// 音声認識の語彙ブーストに使うか（false なら認識後の置換だけ）
-    var boost: Bool = true
-
-    var readingList: [String] {
-        readings.split(whereSeparator: { $0 == "," || $0 == "、" || $0 == "，" })
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
     }
 }
 
@@ -189,7 +174,10 @@ final class AppSettings: ObservableObject {
     @Published var autoSendPhrases: String
     @Published var removeFillers: Bool
     @Published var addFinalPeriod: Bool
+    /// 個別に登録した語
     @Published var dictionary: [DictionaryEntry]
+    /// 参照する辞書ファイル（上にあるものから順に重ね、同じ表記は後のファイルを使う）
+    @Published var dictionaryLibraries: [DictionaryLibrary]
     @Published var keywordsAlpha: Double
     @Published var modelVariant: ModelVariant
     @Published var aiProvider: AIProvider
@@ -233,6 +221,7 @@ final class AppSettings: ObservableObject {
         removeFillers = d.object(forKey: "removeFillers") as? Bool ?? true
         addFinalPeriod = d.object(forKey: "addFinalPeriod") as? Bool ?? false
         dictionary = Self.decode([DictionaryEntry].self, d.data(forKey: "dictionary")) ?? []
+        dictionaryLibraries = Self.decode([DictionaryLibrary].self, d.data(forKey: "dictionaryLibraries")) ?? []
         keywordsAlpha = d.object(forKey: "keywordsAlpha") as? Double ?? 2.0
         modelVariant = ModelVariant(rawValue: d.string(forKey: "modelVariant") ?? "") ?? .q4_k
         aiProvider = AIProvider(rawValue: d.string(forKey: "aiProvider") ?? "") ?? .none
@@ -273,6 +262,7 @@ final class AppSettings: ObservableObject {
         d.set(removeFillers, forKey: "removeFillers")
         d.set(addFinalPeriod, forKey: "addFinalPeriod")
         d.set(Self.encode(dictionary), forKey: "dictionary")
+        d.set(Self.encode(dictionaryLibraries), forKey: "dictionaryLibraries")
         d.set(keywordsAlpha, forKey: "keywordsAlpha")
         d.set(modelVariant.rawValue, forKey: "modelVariant")
         d.set(aiProvider.rawValue, forKey: "aiProvider")
@@ -289,19 +279,26 @@ final class AppSettings: ObservableObject {
         d.set(screenContextLimit, forKey: "screenContextLimit")
     }
 
+    /// 実際に使う辞書：有効なライブラリを順に重ね、最後に個別登録の語を重ねる（同じ表記なら個別登録が勝つ）。
+    /// ライブラリのファイルはその都度読む（変わっていなければ前の結果を使う）
+    var effectiveDictionary: [DictionaryEntry] {
+        var out: [DictionaryEntry] = []
+        for lib in dictionaryLibraries where lib.enabled {
+            if case .ok(let list) = DictionaryLibraryLoader.load(lib.path) { out = out.merging(list) }
+        }
+        return out.merging(dictionary)
+    }
+
     /// Haas のカスタム語彙（`表記=読み,読み` を1行ずつ）
     var keywordsString: String {
-        dictionary.filter { $0.boost && !$0.written.isEmpty }.map { e in
+        effectiveDictionary.filter { $0.boost && !$0.written.isEmpty }.map { e in
             let r = e.readingList
             return r.isEmpty ? e.written : "\(e.written)=\(r.joined(separator: ","))"
         }.joined(separator: "\n")
     }
 
     var autoSendPhraseList: [String] {
-        autoSendPhrases.split(whereSeparator: { $0 == "," || $0 == "、" || $0 == "\n" })
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-            .sorted { $0.count > $1.count }
+        autoSendPhrases.listItems(separatedBy: [",", "、", "\n"]).sorted { $0.count > $1.count }
     }
 
     private static func decode<T: Decodable>(_ t: T.Type, _ data: Data?) -> T? {

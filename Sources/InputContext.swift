@@ -22,11 +22,9 @@ struct InputContext {
     private static func textBeforeCaret() -> String? {
         guard let element = AX.focusedElement(), !AX.isSecureField(element) else { return nil }
 
-        var rangeValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeValue) == .success,
-              let rv = rangeValue else { return nil }
+        guard let rv = AX.selectedRange(element) else { return nil }
         var sel = CFRange()
-        guard AXValueGetValue(rv as! AXValue, .cfRange, &sel), sel.location > 0 else { return nil }
+        guard AXValueGetValue(rv, .cfRange, &sel), sel.location > 0 else { return nil }
         // 長い文書でも全体を読まないように、カーソルの前だけを範囲で取る
         let start = max(0, sel.location - maxBefore)
         var want = CFRange(location: start, length: sel.location - start)
@@ -37,9 +35,7 @@ struct InputContext {
             return trimmed(s)
         }
         // 範囲で取れないアプリは、短い入力欄のときだけ全体から切り出す
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &value) == .success,
-              let all = value as? String, all.utf16.count <= 20_000 else { return nil }
+        guard let all = AX.string(element, kAXValueAttribute), all.utf16.count <= 20_000 else { return nil }
         let u = Array(all.utf16)
         guard sel.location <= u.count else { return nil }
         return trimmed(String(utf16CodeUnits: Array(u[start..<sel.location]), count: sel.location - start))

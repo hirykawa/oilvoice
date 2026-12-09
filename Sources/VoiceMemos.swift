@@ -35,7 +35,7 @@ enum VoiceMemos {
     static var hasAccess: Bool { (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) != nil }
 
     static func openPrivacySettings() {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
+        PrivacySettings.fullDiskAccess.open()
     }
 
     /// 新しい順に録音を返す。読めないときは空

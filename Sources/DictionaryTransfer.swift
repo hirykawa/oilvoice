@@ -50,11 +50,6 @@ enum DictionaryTransfer {
         """
     }
 
-    static func copyToPasteboard(_ s: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(s, forType: .string)
-    }
-
     static func save(_ dict: [DictionaryEntry]) {
         let p = NSSavePanel()
         p.nameFieldStringValue = "oilvoice-dictionary.json"
@@ -63,25 +58,13 @@ enum DictionaryTransfer {
         try? json(dict).write(to: url, atomically: true, encoding: .utf8)
     }
 
-    static func openFile() -> String? {
+    /// ライブラリにするファイルを選ぶ（複数選べる）。キャンセルなら空
+    static func chooseFiles() -> [URL] {
         let p = NSOpenPanel()
         p.allowedContentTypes = [.json, .plainText]
-        p.allowsMultipleSelection = false
-        guard p.runModal() == .OK, let url = p.url else { return nil }
-        return try? String(contentsOf: url, encoding: .utf8)
-    }
-
-    /// 表記が同じ項目は上書きし、ない項目は足す
-    static func merge(_ base: [DictionaryEntry], _ add: [DictionaryEntry]) -> [DictionaryEntry] {
-        var out = base
-        for e in add {
-            if let i = out.firstIndex(where: { $0.written == e.written }) {
-                out[i].readings = e.readings
-                out[i].boost = e.boost
-            } else {
-                out.append(e)
-            }
-        }
-        return out
+        p.allowsMultipleSelection = true
+        p.prompt = "追加"
+        guard p.runModal() == .OK else { return [] }
+        return p.urls
     }
 }

@@ -25,9 +25,9 @@ final class AudioRecorder: @unchecked Sendable {
                                        channels: 1, interleaved: false)!
 
     /// マイクの代わりに流す音声ファイル（テスト・評価用）。OILVOICE_FEED で指定するか、評価が設定する
-    var feedURL: URL? = ProcessInfo.processInfo.environment["OILVOICE_FEED"].map { URL(fileURLWithPath: $0) }
+    var feedURL: URL? = AppInfo.feedPath.map { URL(fileURLWithPath: $0) }
     /// 流す速さ（1 = 実時間）
-    var feedSpeed: Double = ProcessInfo.processInfo.environment["OILVOICE_FEED_SPEED"].flatMap(Double.init) ?? 1
+    var feedSpeed: Double = AppInfo.feedSpeed ?? 1
     /// ファイルを流し終えたとき（メインスレッドで呼ぶ）
     var onFeedEnd: (() -> Void)?
     /// 録音を始めてから最初の音が届いたとき（メインスレッドで呼ぶ）。Bluetooth などはマイクが開くまで時間がかかる
@@ -64,7 +64,7 @@ final class AudioRecorder: @unchecked Sendable {
         }
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
-            throw SpeechEngine.Failure(message: "マイクが見つかりません")
+            throw AppError("マイクが見つかりません")
         }
         converter = AVAudioConverter(from: format, to: target)
         // 音声処理を入れると多チャンネルになることがあるので、先頭のチャンネルだけでなく混ぜて 1 チャンネルにする
@@ -102,7 +102,7 @@ final class AudioRecorder: @unchecked Sendable {
     func start() throws {
         lock.lock()
         samples.removeAll(keepingCapacity: true)
-        samples.reserveCapacity(16_000 * 60)
+        samples.reserveCapacity(SpeechEngine.sampleRate * 60)
         lock.unlock()
         level = 0
         startedAt = ProcessInfo.processInfo.systemUptime
@@ -152,21 +152,12 @@ final class AudioRecorder: @unchecked Sendable {
             while i < all.count, let self, !self.feedStop {
                 let j = min(all.count, i + 1600)
                 var part = Array(all[i..<j])
-                part.withUnsafeMutableBufferPointer { self.applyGain($0) }
-                var sum: Float = 0; for v in part { sum += v * v }
-                let rms = (sum / Float(part.count)).squareRoot()
-                self.level = min(1, rms * 8)
-                self.peak = max(self.peak, rms)
-                self.append(part)
+                part.withUnsafeMutableBufferPointer { self.ingest($0) }
                 i = j
                 try? await Task.sleep(nanoseconds: pause)
             }
             if let self, !self.feedStop { DispatchQueue.main.async { [weak self] in self?.onFeedEnd?() } }
         }
-    }
-
-    private func append(_ p: [Float]) {
-        lock.lock(); samples.append(contentsOf: p); lock.unlock()
     }
 
     private func handle(_ buffer: AVAudioPCMBuffer) {
@@ -193,12 +184,16 @@ final class AudioRecorder: @unchecked Sendable {
             DebugLog.log("recorder: first audio \(ms) ms after start")
             DispatchQueue.main.async { [weak self] in self?.onFirstBuffer?() }
         }
-        let n = Int(out.frameLength)
-        let p = UnsafeMutableBufferPointer(start: ch, count: n)
+        ingest(UnsafeMutableBufferPointer(start: ch, count: Int(out.frameLength)))
+    }
+
+    /// 届いた音を増幅し、音量を測って溜める（マイクとファイルで共通）
+    private func ingest(_ p: UnsafeMutableBufferPointer<Float>) {
+        guard p.count > 0 else { return }
         applyGain(p)
         var sum: Float = 0
         for v in p { sum += v * v }
-        let rms = (sum / Float(n)).squareRoot()
+        let rms = (sum / Float(p.count)).squareRoot()
         level = min(1, rms * 8)
         peak = max(peak, rms)
         lock.lock()

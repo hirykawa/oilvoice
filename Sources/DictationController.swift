@@ -47,10 +47,7 @@ final class DictationController: ObservableObject {
         if case .error = phase { reset() }   // 入力できなかった知らせが出ていても、すぐ次を始められる
         guard phase == .idle else { return }
         guard engine.isLoaded else {
-            phase = .error("モデルを準備中です。メニューバーの OilVoice から状態を確認してください。")
-            onShow?()
-            onActiveChanged?(true)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in self?.reset() }
+            failToStart("モデルを準備中です。メニューバーの OilVoice から状態を確認してください。")
             return
         }
         generation += 1
@@ -58,11 +55,10 @@ final class DictationController: ObservableObject {
         partialText = ""
         willSend = false
         finishing = false
-        // 評価で比べるために、環境変数で上書きできる（OILVOICE_ALPHA=3、OILVOICE_GUARD=0、OILVOICE_NO_DICT=1）
-        let env = ProcessInfo.processInfo.environment
-        keywords = env["OILVOICE_NO_DICT"] != nil ? "" : settings.keywordsString
-        let alpha = env["OILVOICE_ALPHA"].flatMap(Double.init) ?? settings.keywordsAlpha
-        let guardKeywords = env["OILVOICE_GUARD"] != "0"
+        // 評価で比べるために、環境変数で上書きできる
+        keywords = AppInfo.noDictionaryBoost ? "" : settings.keywordsString
+        let alpha = AppInfo.alphaOverride ?? settings.keywordsAlpha
+        let guardKeywords = AppInfo.guardKeywords
         // パネルを出す前（フォーカスがまだ入力欄にあるうち）に読む
         context = AIFormatter.isAvailable(settings) && onResult == nil
             ? InputContext.capture(includeText: settings.aiSendSurroundingText) : nil
@@ -85,10 +81,7 @@ final class DictationController: ObservableObject {
         do {
             try recorder.start()
         } catch {
-            phase = .error("録音を始められません: \(error.localizedDescription)")
-            onShow?()
-            onActiveChanged?(true)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in self?.reset() }
+            failToStart("録音を始められません: \(error.localizedDescription)")
             return
         }
         DebugLog.log("start")
@@ -102,18 +95,26 @@ final class DictationController: ObservableObject {
         phase = .listening
         onShow?()
         onActiveChanged?(true)
-        if let sec = ProcessInfo.processInfo.environment["OILVOICE_AUTOCONFIRM"].flatMap(Double.init) {
+        if let sec = AppInfo.autoConfirmAfter {
             DispatchQueue.main.asyncAfter(deadline: .now() + sec) { [weak self] in self?.confirm(reason: "test") }
         }
         timer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer!, forMode: .common)
     }
 
+    /// 始められなかったことをパネルに少し出して、閉じる
+    private func failToStart(_ message: String) {
+        phase = .error(message)
+        onShow?()
+        onActiveChanged?(true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in self?.reset() }
+    }
+
     /// 画面に見えているウインドウ（入力中のアプリと、各ディスプレイの一番上）の語を拾い、届いたら以降の認識の語彙に足す（録音はその間も進める）
     private func collectScreenTerms() {
         let gen = generation
         let base = keywords
-        let dictionary = settings.dictionary
+        let dictionary = settings.effectiveDictionary
         ScreenContext.collect(limit: settings.screenContextLimit) { [weak self] terms in
             guard let self, !terms.isEmpty else { return }
             let merged = ScreenContext.mergeKeywords(base, terms: terms, dictionary: dictionary)
@@ -137,15 +138,13 @@ final class DictationController: ObservableObject {
                 DispatchQueue.main.async { self.busy = false }
                 return
             }
-            let (committed, partial, autoSend) = (u.fixed, u.tail, u.autoSend)
             DispatchQueue.main.async {
                 self.busy = false
                 guard gen == self.generation, self.phase == .listening else { return }
-                self.committedText = committed
-                self.partialText = partial
-                let (_, send) = TextFormatter.extractSendCommand(TextFormatter.concat([committed, partial]), settings: self.settings)
-                self.willSend = send
-                if autoSend { self.confirm(reason: "autoSend") }  // 「送信して」で話し終えたら、そのまま送信
+                self.committedText = u.fixed
+                self.partialText = u.tail
+                self.willSend = TextFormatter.extractSendCommand(TextFormatter.concat([u.fixed, u.tail]), settings: self.settings).1
+                if u.autoSend { self.confirm(reason: "autoSend") }  // 「送信して」で話し終えたら、そのまま送信
             }
         }
     }
@@ -185,32 +184,29 @@ final class DictationController: ObservableObject {
             onResult(raw)
             return
         }
-        let (extracted, send) = TextFormatter.extractSendCommand(raw, settings: settings)
-        var text = extracted
+        let (text, send) = TextFormatter.extractSendCommand(raw, settings: settings)
         committedText = text
         partialText = ""
         willSend = send
         guard !text.isEmpty || send else { reset(); return }
 
-        if AIFormatter.isAvailable(settings), !text.isEmpty {
-            phase = .finishing("AI で整形しています…")
-            Task { [weak self] in
-                guard let self else { return }
-                let source = text
-                let context = self.context
-                var formatted = source
-                do { formatted = try await AIFormatter.formatWithTimeout(source, settings: self.settings, context: context) } catch {
-                    NSLog("OilVoice AI format failed: \(error.localizedDescription)")
-                }
-                let out = formatted
-                await MainActor.run {
-                    guard gen == self.generation else { return }
-                    self.insert(TextFormatter.finalize(out, settings: self.settings), send: send)
-                }
+        guard AIFormatter.isAvailable(settings), !text.isEmpty else {
+            insert(TextFormatter.finalize(text, settings: settings), send: send)
+            return
+        }
+        phase = .finishing("AI で整形しています…")
+        let context = self.context
+        Task { [weak self] in
+            guard let self else { return }
+            var formatted = text
+            do { formatted = try await AIFormatter.formatWithTimeout(text, settings: self.settings, context: context) } catch {
+                NSLog("OilVoice AI format failed: \(error.localizedDescription)")
             }
-        } else {
-            text = TextFormatter.finalize(text, settings: settings)
-            insert(text, send: send)
+            let out = formatted
+            await MainActor.run {
+                guard gen == self.generation else { return }
+                self.insert(TextFormatter.finalize(out, settings: self.settings), send: send)
+            }
         }
     }
 

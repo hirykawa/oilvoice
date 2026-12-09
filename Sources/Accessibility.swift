@@ -3,25 +3,32 @@ import ApplicationServices
 
 /// アクセシビリティ（AXUIElement）の読み書きの小道具
 enum AX {
-    static func element(_ el: AXUIElement, _ attr: String) -> AXUIElement? {
+    /// 属性を読んだ結果と値（部品が消えていれば error が .invalidUIElement）
+    static func read(_ el: AXUIElement, _ attr: String) -> (error: AXError, value: CFTypeRef?) {
         var v: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, attr as CFString, &v) == .success, let x = v,
-              CFGetTypeID(x) == AXUIElementGetTypeID() else { return nil }
+        let r = AXUIElementCopyAttributeValue(el, attr as CFString, &v)
+        return (r, r == .success ? v : nil)
+    }
+
+    /// 属性の値。読めなければ nil
+    static func value(_ el: AXUIElement, _ attr: String) -> CFTypeRef? { read(el, attr).value }
+
+    static func element(_ el: AXUIElement, _ attr: String) -> AXUIElement? {
+        guard let x = value(el, attr), CFGetTypeID(x) == AXUIElementGetTypeID() else { return nil }
         return (x as! AXUIElement)
     }
 
-    static func string(_ el: AXUIElement, _ attr: String) -> String? {
-        var v: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, attr as CFString, &v) == .success else { return nil }
-        return v as? String
-    }
+    static func string(_ el: AXUIElement, _ attr: String) -> String? { value(el, attr) as? String }
+
+    static func bool(_ el: AXUIElement, _ attr: String) -> Bool? { value(el, attr) as? Bool }
 
     private static func axValue(_ el: AXUIElement, _ attr: String) -> AXValue? {
-        var v: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, attr as CFString, &v) == .success, let x = v,
-              CFGetTypeID(x) == AXValueGetTypeID() else { return nil }
+        guard let x = value(el, attr), CFGetTypeID(x) == AXValueGetTypeID() else { return nil }
         return (x as! AXValue)
     }
+
+    /// 選択範囲（カーソルの位置）。AXValue のまま返す（範囲を指定して読む属性にそのまま渡せる）
+    static func selectedRange(_ el: AXUIElement) -> AXValue? { axValue(el, kAXSelectedTextRangeAttribute) }
 
     static func point(_ el: AXUIElement, _ attr: String) -> CGPoint? {
         var p = CGPoint.zero

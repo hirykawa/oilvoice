@@ -12,7 +12,7 @@ enum ScreenContext {
     /// 許可のダイアログを出す（一度断られていると出ないので、システム設定も開く）
     static func requestPermission() {
         if !CGRequestScreenCaptureAccess() {
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+            PrivacySettings.screenCapture.open()
         }
     }
 
@@ -134,11 +134,6 @@ enum ScreenContext {
         return out
     }
 
-    struct Failure: LocalizedError {
-        let message: String
-        var errorDescription: String? { message }
-    }
-
     private static func capture(window: SCWindow) async throws -> CGImage {
         // そのウインドウだけを撮る（手前に重なった OilVoice のパネルなどは写らない）
         let filter = SCContentFilter(desktopIndependentWindow: window)
@@ -233,11 +228,16 @@ enum ScreenContext {
             .map(\.element)
     }
 
+    /// macOS の日本語辞書で単語に分けるトークナイザ
+    private static func tokenizer(_ s: String) -> CFStringTokenizer {
+        let cf = s as CFString
+        return CFStringTokenizerCreate(nil, cf, CFRange(location: 0, length: CFStringGetLength(cf)),
+                                       kCFStringTokenizerUnitWord, Locale(identifier: "ja_JP") as CFLocale)
+    }
+
     /// macOS の日本語辞書で単語に分ける
     static func words(_ s: String) -> [String] {
-        let cf = s as CFString
-        let tok = CFStringTokenizerCreate(nil, cf, CFRange(location: 0, length: CFStringGetLength(cf)),
-                                          kCFStringTokenizerUnitWord, Locale(identifier: "ja_JP") as CFLocale)
+        let tok = tokenizer(s)
         var out: [String] = []
         while CFStringTokenizerAdvanceToNextToken(tok) != [] {
             let r = CFStringTokenizerGetCurrentTokenRange(tok)
@@ -248,9 +248,7 @@ enum ScreenContext {
 
     /// macOS の日本語辞書による読み（ひらがな）。読めない部分があれば nil
     static func reading(_ s: String) -> String? {
-        let cf = s as CFString
-        let tok = CFStringTokenizerCreate(nil, cf, CFRange(location: 0, length: CFStringGetLength(cf)),
-                                          kCFStringTokenizerUnitWord, Locale(identifier: "ja_JP") as CFLocale)
+        let tok = tokenizer(s)
         var out = ""
         while CFStringTokenizerAdvanceToNextToken(tok) != [] {
             guard let latin = CFStringTokenizerCopyCurrentTokenAttribute(tok, kCFStringTokenizerAttributeLatinTranscription) as? String
@@ -293,7 +291,7 @@ enum ScreenContext {
             _ = try recognize(image)
             let t1 = Date()
             let lines = try recognize(image)
-            if ProcessInfo.processInfo.environment["OILVOICE_SCREEN_LINES"] != nil {
+            if AppInfo.screenDumpLines {
                 lines.forEach { print(String(format: "  [%.2f %3.0fpx] ", $0.confidence, $0.height) + $0.text) }
             }
             let terms = extract(from: lines, limit: 200)
@@ -301,7 +299,7 @@ enum ScreenContext {
                          Date().timeIntervalSince(t1) * 1000, t1.timeIntervalSince(t0) * 1000))
             terms.forEach { print($0) }
             // OILVOICE_SCREEN_WAV=<音声1>:<音声2>…：画面の語あり／なしで認識して比べる
-            if let wavs = ProcessInfo.processInfo.environment["OILVOICE_SCREEN_WAV"] {
+            if let wavs = AppInfo.screenDumpWavs {
                 compare(wavs: wavs.split(separator: ":").map(String.init), terms: terms)
             }
             exit(0)
@@ -320,7 +318,7 @@ enum ScreenContext {
         }
         let limit = s.screenContextLimit
         let base = s.keywordsString
-        let merged = mergeKeywords(base, terms: Array(terms.prefix(limit)), dictionary: s.dictionary)
+        let merged = mergeKeywords(base, terms: Array(terms.prefix(limit)), dictionary: s.effectiveDictionary)
         print("\n# keywords（\(min(limit, terms.count)) 語）\n" + merged.split(separator: "\n").suffix(min(limit, terms.count)).joined(separator: " / "))
         for wav in wavs {
             let sem = DispatchSemaphore(value: 0)
@@ -339,7 +337,7 @@ enum ScreenContext {
             print("\n## \((wav as NSString).lastPathComponent)")
             print(String(format: "なし（%.0f ms）: ", tp) + plain)
             // OILVOICE_SCREEN_ALPHA=2,4,8：ブーストの強さを変えて比べる
-            for a in (ProcessInfo.processInfo.environment["OILVOICE_SCREEN_ALPHA"] ?? "").split(separator: ",").compactMap({ Double($0) }) + [nil] {
+            for a in AppInfo.screenDumpAlphas + [nil] {
                 let alpha = a ?? s.keywordsAlpha
                 let t0 = Date()
                 let text = (try? SpeechEngine.shared.transcribe(samples, keywords: merged, alpha: alpha)) ?? "（失敗）"

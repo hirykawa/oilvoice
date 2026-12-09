@@ -14,7 +14,7 @@ enum AIFormatter {
     static func systemPrompt(_ s: AppSettings, context: InputContext? = nil) -> String {
         var p = s.aiPrompt
         // 読みも添えると、読みの近い誤変換（「来年度」→「ライネンド」など）を辞書の語に直せる
-        let words = s.dictionary.filter { !$0.written.isEmpty }.map { e in
+        let words = s.effectiveDictionary.filter { !$0.written.isEmpty }.map { e in
             let r = e.readingList.filter { $0 != e.written }
             return r.isEmpty ? e.written : "\(e.written)（読み: \(r.joined(separator: "・"))）"
         }
@@ -46,7 +46,7 @@ enum AIFormatter {
             g.addTask { try await format(text, settings: s, context: context) }
             g.addTask {
                 try await Task.sleep(nanoseconds: UInt64(s.aiTimeout * 1e9))
-                throw SpeechEngine.Failure(message: "AI 整形がタイムアウトしました")
+                throw AppError("AI 整形がタイムアウトしました")
             }
             let r = try await g.next()!
             g.cancelAll()
@@ -85,7 +85,7 @@ enum AIFormatter {
         if code != 200 {
             var err = ""
             for try await line in bytes.lines { err += line; if err.count > 400 { break } }
-            throw SpeechEngine.Failure(message: "ChatGPT: HTTP \(code) \(err.prefix(300))")
+            throw AppError("ChatGPT: HTTP \(code) \(err.prefix(300))")
         }
         var out = ""
         var completed: String?
@@ -105,7 +105,7 @@ enum AIFormatter {
             case "response.failed", "error":
                 let msg = ((j["response"] as? [String: Any])?["error"] as? [String: Any])?["message"] as? String
                     ?? (j["message"] as? String) ?? "失敗しました"
-                throw SpeechEngine.Failure(message: "ChatGPT: \(msg)")
+                throw AppError("ChatGPT: \(msg)")
             default: break
             }
         }

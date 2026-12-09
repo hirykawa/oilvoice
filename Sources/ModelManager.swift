@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// モデルファイルを Hugging Face から取得して ~/Library/Application Support/OilVoice/Models に置く。
@@ -80,23 +79,15 @@ final class ModelManager: NSObject, ObservableObject, URLSessionDownloadDelegate
             self.session.downloadTask(with: url).resume()
         }
         await MainActor.run { self.state = .verifying(label) }
-        let digest = try Self.sha256(of: tmp)
+        let digest = try sha256Hex(of: tmp)
         guard digest == sha else {
             try? FileManager.default.removeItem(at: tmp)
             let msg = "\(label) の SHA-256 が一致しません"
             await MainActor.run { self.state = .failed(msg) }
-            throw NSError(domain: "OilVoice", code: 1, userInfo: [NSLocalizedDescriptionKey: msg])
+            throw AppError(msg)
         }
         try? FileManager.default.removeItem(at: dest)
         try FileManager.default.moveItem(at: tmp, to: dest)
-    }
-
-    static func sha256(of url: URL) throws -> String {
-        let h = try FileHandle(forReadingFrom: url)
-        defer { try? h.close() }
-        var hasher = SHA256()
-        while let chunk = try h.read(upToCount: 8 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData _: Int64,
@@ -111,8 +102,7 @@ final class ModelManager: NSObject, ObservableObject, URLSessionDownloadDelegate
         // location は戻ると消えるので、すぐに退避する
         let keep = directory.appendingPathComponent(".download-\(UUID().uuidString)")
         if let http = downloadTask.response as? HTTPURLResponse, http.statusCode != 200 {
-            continuation?.resume(throwing: NSError(domain: "OilVoice", code: http.statusCode,
-                                                   userInfo: [NSLocalizedDescriptionKey: "ダウンロードに失敗しました（HTTP \(http.statusCode)）"]))
+            continuation?.resume(throwing: AppError("ダウンロードに失敗しました（HTTP \(http.statusCode)）"))
             continuation = nil
             return
         }

@@ -16,7 +16,7 @@ enum TextFormatter {
         if s.removeFillers {
             t = fillerPattern.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "")
         }
-        t = applyDictionary(t, s.dictionary)
+        t = DictionaryMatcher.apply(t, s.effectiveDictionary)
         // 日本語の中の半角の , . は 、 。 にそろえる（3.5 や a, b のような英数字の間はそのまま）
         t = t.replacingOccurrences(of: "(?<=[^\\x00-\\x7F]),\\s*|,\\s*(?=[^\\x00-\\x7F])", with: "、", options: .regularExpression)
         t = t.replacingOccurrences(of: "(?<=[^\\x00-\\x7F])\\.(?=\\s|$|[^\\x00-\\x7F])", with: "。", options: .regularExpression)
@@ -25,11 +25,6 @@ enum TextFormatter {
         t = t.replacingOccurrences(of: "。+", with: "。", options: .regularExpression)
         t = t.replacingOccurrences(of: "^[、。]+", with: "", options: .regularExpression)
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// 読み → 表記の置換（語の切れ目に当たるときだけ。詳しくは DictionaryMatcher）
-    static func applyDictionary(_ text: String, _ dict: [DictionaryEntry]) -> String {
-        DictionaryMatcher.apply(text, dict)
     }
 
     /// 句点を足さずにつなぐ（英字どうしはスペース）

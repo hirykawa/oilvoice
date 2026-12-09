@@ -38,10 +38,11 @@ final class FileTranscriber: ObservableObject {
                 let samples = try await Self.decode(url)
                 await MainActor.run { self.status = "話している区間を探しています…" }
                 let found = try SpeechEngine.shared.detectRegions(samples)
-                let regions = found.isEmpty && !samples.isEmpty ? [(0, Double(samples.count) / 16000)] : found
+                let sr = Double(SpeechEngine.sampleRate)
+                let regions = found.isEmpty && !samples.isEmpty ? [(0, Double(samples.count) / sr)] : found
                 for (i, (s, e)) in regions.enumerated() {
                     if self.cancelled { break }
-                    let a = max(0, Int(s * 16000)), b = min(samples.count, Int(e * 16000))
+                    let a = max(0, Int(s * sr)), b = min(samples.count, Int(e * sr))
                     guard b > a else { continue }
                     let raw = try SpeechEngine.shared.transcribe(Array(samples[a..<b]), keywords: keywords, alpha: alpha)
                     let text = TextFormatter.clean(raw, settings: settings)
@@ -51,7 +52,7 @@ final class FileTranscriber: ObservableObject {
                         self.status = "文字起こし中… \(i + 1) / \(regions.count)"
                     }
                 }
-                let dur = Double(samples.count) / 16000
+                let dur = Double(samples.count) / sr
                 await MainActor.run {
                     self.running = false
                     self.progress = 1
@@ -82,12 +83,12 @@ final class FileTranscriber: ObservableObject {
     static func decode(_ url: URL) async throws -> [Float] {
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
-            throw SpeechEngine.Failure(message: "音声トラックがありません")
+            throw AppError("音声トラックがありません")
         }
         let reader = try AVAssetReader(asset: asset)
         let out = AVAssetReaderTrackOutput(track: track, outputSettings: [
             AVFormatIDKey: kAudioFormatLinearPCM,
-            AVSampleRateKey: 16000,
+            AVSampleRateKey: SpeechEngine.sampleRate,
             AVNumberOfChannelsKey: 1,
             AVLinearPCMBitDepthKey: 32,
             AVLinearPCMIsFloatKey: true,
@@ -104,7 +105,7 @@ final class FileTranscriber: ObservableObject {
             chunk.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: len, destination: $0.baseAddress!) }
             samples.append(contentsOf: chunk)
         }
-        if reader.status == .failed { throw reader.error ?? SpeechEngine.Failure(message: "読み込みに失敗しました") }
+        if reader.status == .failed { throw reader.error ?? AppError("読み込みに失敗しました") }
         return samples
     }
 
@@ -197,10 +198,7 @@ struct FileTranscriptionView: View {
                     .disabled(t.segments.isEmpty || t.running || !AIFormatter.isAvailable(settings))
                     .help(AIFormatter.isAvailable(settings) ? "" : "設定の「AI 整形」でログインまたは API キーを設定してください")
                 Spacer()
-                Button("コピー") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(output, forType: .string)
-                }.disabled(output.isEmpty)
+                Button("コピー") { Pasteboard.copy(output) }.disabled(output.isEmpty)
                 Button("保存…") { save() }.disabled(output.isEmpty).keyboardShortcut("s")
             }
         }

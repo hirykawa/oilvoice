@@ -14,7 +14,7 @@ enum TextInserter {
                         completion: @escaping (Bool) -> Void) {
         func here(_ done: @escaping (Bool) -> Void) {
             if text.isEmpty {
-                if send { SyntheticKeys.press(SyntheticKeys.returnKey) }
+                if send { SyntheticKeys.press(KeyCode.returnKey) }
                 done(true)
                 return
             }
@@ -25,7 +25,7 @@ enum TextInserter {
         }
         func giveUp(_ why: String) {
             DebugLog.log("deliver: \(why), left in clipboard")
-            if !text.isEmpty { leaveInClipboard(text) }
+            if !text.isEmpty { Pasteboard.copy(text) }
             completion(false)
         }
 
@@ -53,12 +53,6 @@ enum TextInserter {
         if cond() { then(true); return }
         if Date() >= deadline { then(false); return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { waitUntil(deadline, cond, then: then) }
-    }
-
-    private static func leaveInClipboard(_ text: String) {
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.setString(text, forType: .string)
     }
 
     /// 入力欄に文字を入れる。
@@ -102,7 +96,7 @@ enum TextInserter {
         }
         func succeed(_ how: String) {
             DebugLog.log("insert: ok (\(how))")
-            if thenPressReturn { DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { SyntheticKeys.press(SyntheticKeys.returnKey) } }
+            if thenPressReturn { DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { SyntheticKeys.press(KeyCode.returnKey) } }
             restoreClipboard()
             completion(true)
         }
@@ -152,13 +146,13 @@ enum TextInserter {
             let src = SyntheticKeys.newSource()
             for chunk in chunks(text) {
                 if chunk == "\n" {
-                    SyntheticKeys.press(SyntheticKeys.returnKey, flags: .maskShift, source: src)
+                    SyntheticKeys.press(KeyCode.returnKey, flags: .maskShift, source: src)
                 } else {
                     SyntheticKeys.typeUnicode(Array(chunk.utf16), source: src)
                 }
                 usleep(8_000)   // 速すぎると取りこぼすアプリがある
             }
-            if thenPressReturn { usleep(80_000); SyntheticKeys.press(SyntheticKeys.returnKey, source: src) }
+            if thenPressReturn { usleep(80_000); SyntheticKeys.press(KeyCode.returnKey, source: src) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 if switched, let previous { TISSelectInputSource(previous) }
                 DebugLog.log("type: done")
@@ -198,9 +192,7 @@ enum TextInserter {
     }
 
     private static func snapshot(_ el: AXUIElement) -> Snapshot? {
-        var n: CFTypeRef?
-        let count = AXUIElementCopyAttributeValue(el, kAXNumberOfCharactersAttribute as CFString, &n) == .success
-            ? (n as? NSNumber)?.intValue : nil
+        let count = (AX.value(el, kAXNumberOfCharactersAttribute) as? NSNumber)?.intValue
         var value = AX.string(el, kAXValueAttribute)
         if let v = value, v.utf16.count > 200_000 { value = nil }   // 大きな文書は文字数だけで見る
         guard count != nil || value != nil else { return nil }
@@ -215,9 +207,7 @@ enum TextInserter {
         guard let element = AX.focusedElement() else { return nil }
 
         // 1) 選択範囲（キャレット）の位置
-        var rangeValue: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeValue) == .success,
-           let rv = rangeValue {
+        if let rv = AX.selectedRange(element) {
             var bounds: CFTypeRef?
             if AXUIElementCopyParameterizedAttributeValue(element, kAXBoundsForRangeParameterizedAttribute as CFString,
                                                           rv, &bounds) == .success, let b = bounds {

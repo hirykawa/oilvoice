@@ -17,16 +17,11 @@ final class SpeechEngine {
     var isLoaded: Bool { flagLock.lock(); defer { flagLock.unlock() }; return loadedFlag }
     private func setLoaded(_ v: Bool) { flagLock.lock(); loadedFlag = v; flagLock.unlock() }
 
-    struct Failure: LocalizedError {
-        let message: String
-        var errorDescription: String? { message }
-    }
-
     private static func check(_ status: speech_status, _ what: String) throws {
         if status.rawValue < 0 {
             let detail = speech_last_error().map { String(cString: $0) } ?? ""
             let name = String(cString: speech_status_name(status))
-            throw Failure(message: "\(what): \(name) \(detail)")
+            throw AppError("\(what): \(name) \(detail)")
         }
     }
 
@@ -79,7 +74,7 @@ final class SpeechEngine {
     /// 16 kHz モノラルの音声を認識する。`queue` 上から呼ぶこと。
     /// `guardKeywords`：語彙ブーストで変わった箇所は、辞書の語を丸ごと含むときだけ採る（speech.cpp の既定も true）
     func transcribeOnQueue(_ samples: UnsafeBufferPointer<Float>, keywords: String, alpha: Double, guardKeywords: Bool = true) throws -> String {
-        guard let asr else { throw Failure(message: "モデルが読み込まれていません") }
+        guard let asr else { throw AppError("モデルが読み込まれていません") }
         // 20 ms 未満は受け付けないので、短すぎるものは空とする
         guard samples.count >= Self.sampleRate / 20 else { return "" }
         var req: OpaquePointer?
@@ -105,7 +100,7 @@ final class SpeechEngine {
     /// 録音全体から話している区間を探す（ファイルの文字起こし用）
     func detectRegions(_ samples: [Float], maxSpeech: Double = 20) throws -> [(Double, Double)] {
         try queue.sync {
-            guard let vad else { throw Failure(message: "モデルが読み込まれていません") }
+            guard let vad else { throw AppError("モデルが読み込まれていません") }
             var req: OpaquePointer?
             try Self.check(speech_request_new(vad, &req), "request")
             defer { speech_request_free(req) }
@@ -132,7 +127,7 @@ final class SpeechEngine {
         private(set) var given = 0
 
         init(engine: SpeechEngine) throws {
-            guard let vad = engine.vad else { throw Failure(message: "モデルが読み込まれていません") }
+            guard let vad = engine.vad else { throw AppError("モデルが読み込まれていません") }
             var req: OpaquePointer?
             try SpeechEngine.check(speech_request_new(vad, &req), "request")
             defer { speech_request_free(req) }
@@ -168,6 +163,12 @@ final class SpeechEngine {
             var s = 0.0
             var kept: Int32 = 0
             return speech_detection_speaking(det, &s, &kept) != 0 ? s : nil
+        }
+
+        /// 話し中の区間で声が止んだとき、そのまま静かなら区間が終わる時刻（無音が min_silence_duration_ms 続くのを待たずにわかる）
+        func speakingEnd() -> Double? {
+            var e = 0.0
+            return speech_detection_ending(det, &e) != 0 ? e : nil
         }
     }
 }

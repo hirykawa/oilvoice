@@ -160,10 +160,10 @@ final class ChatGPTAuth: ObservableObject {
         let (data, resp) = try await URLSession.shared.data(for: req)
         guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
             let body = String(data: data, encoding: .utf8) ?? ""
-            throw SpeechEngine.Failure(message: "HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0) \(body.prefix(200))")
+            throw AppError("HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0) \(body.prefix(200))")
         }
         let j = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
-        guard let access = j["access_token"] as? String else { throw SpeechEngine.Failure(message: "access_token がありません") }
+        guard let access = j["access_token"] as? String else { throw AppError("access_token がありません") }
         let idToken = j["id_token"] as? String ?? tokens?.idToken ?? ""
         let refresh = j["refresh_token"] as? String ?? previousRefresh ?? ""
         let claims = Self.jwtClaims(idToken)
@@ -178,7 +178,7 @@ final class ChatGPTAuth: ObservableObject {
 
     /// 有効なアクセストークンを返す（期限が近ければ更新する）
     func validTokens() async throws -> Tokens {
-        guard var t = tokens else { throw SpeechEngine.Failure(message: "ChatGPT にログインしていません") }
+        guard var t = tokens else { throw AppError("ChatGPT にログインしていません") }
         if let exp = t.expiresAt, exp.timeIntervalSinceNow > 300 { return t }
         var req = URLRequest(url: URL(string: "\(Self.issuer)/oauth/token")!)
         req.httpMethod = "POST"

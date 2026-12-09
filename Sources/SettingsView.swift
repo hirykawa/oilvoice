@@ -47,6 +47,33 @@ struct SettingsView: View {
     }
 }
 
+// MARK: - 共通の部品
+
+private extension Text {
+    /// 説明の小さな文字（折り返して全部見せる）
+    func note() -> some View {
+        font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// 許可の状態と、許可していなければ「許可する…」のボタン
+private struct PermissionRow: View {
+    let granted: Bool
+    let grantedText: String
+    let neededText: String
+    let request: () -> Void
+
+    var body: some View {
+        HStack {
+            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundColor(granted ? .green : .orange)
+            Text(granted ? grantedText : neededText)
+            Spacer()
+            if !granted { Button("許可する…", action: request) }
+        }
+    }
+}
+
 // MARK: - 一般
 
 private struct GeneralTab: View {
@@ -59,17 +86,10 @@ private struct GeneralTab: View {
     var body: some View {
         Form {
             Section("許可") {
-                HStack {
-                    Image(systemName: axTrusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .foregroundColor(axTrusted ? .green : .orange)
-                    Text(axTrusted ? "アクセシビリティ：許可済み" : "アクセシビリティの許可が必要です（キー操作と入力に使います）")
-                    Spacer()
-                    if !axTrusted {
-                        Button("許可する…") {
-                            HotkeyMonitor.promptAccessibility()
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-                        }
-                    }
+                PermissionRow(granted: axTrusted, grantedText: "アクセシビリティ：許可済み",
+                              neededText: "アクセシビリティの許可が必要です（キー操作と入力に使います）") {
+                    HotkeyMonitor.promptAccessibility()
+                    PrivacySettings.accessibility.open()
                 }
             }
             Section("入力のしかた") {
@@ -78,7 +98,7 @@ private struct GeneralTab: View {
                 }
                 .pickerStyle(.radioGroup)
                 Text("うまく入らないアプリがあるときは、もう一方を試してください。")
-                    .font(.caption).foregroundColor(.secondary)
+                    .note()
             }
             Section("送信") {
                 Toggle("最後に「送信して」と言ったら、入力後に Return を押して送信する", isOn: $s.autoSendEnabled)
@@ -96,26 +116,21 @@ private struct GeneralTab: View {
                         screenTrusted = ScreenContext.hasPermission
                     }
                 if s.useScreenContext {
-                    HStack {
-                        Image(systemName: screenTrusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .foregroundColor(screenTrusted ? .green : .orange)
-                        Text(screenTrusted ? "画面収録：許可済み" : "画面収録の許可が必要です（許可したあと OilVoice を開き直してください）")
-                        Spacer()
-                        if !screenTrusted {
-                            Button("許可する…") { ScreenContext.requestPermission() }
-                        }
+                    PermissionRow(granted: screenTrusted, grantedText: "画面収録：許可済み",
+                                  neededText: "画面収録の許可が必要です（許可したあと OilVoice を開き直してください）") {
+                        ScreenContext.requestPermission()
                     }
                     Stepper("足す語の上限：\(s.screenContextLimit) 語（既定 100）", value: $s.screenContextLimit, in: 10...200, step: 10)
                     Text("ディスプレイが複数あるときは、入力中のウインドウから多く（3）、同じ画面の一番上のウインドウから（2）、ほかの画面の一番上のウインドウから少なめに（1）の割合で取ります。多いほど画面の語が出やすくなる一方、関係のない語に引っ張られることも増えます。")
-                        .font(.caption).foregroundColor(.secondary)
+                        .note()
                 }
                 Text("読み取った画像と文字は Mac の中だけで使い、保存も送信もしません。")
-                    .font(.caption).foregroundColor(.secondary)
+                    .note()
             }
             Section("マイク") {
                 Toggle("雑音とエコーを抑える（Apple の音声処理）", isOn: $s.voiceProcessing)
                 Text("周りがうるさいときや、スピーカーで音を出しながら話すときに。マイクによっては声がこもって認識が落ちることがあるので、そのときはオフにしてください。次の入力から反映されます。")
-                    .font(.caption).foregroundColor(.secondary)
+                    .note()
             }
             Section("その他") {
                 Toggle("効果音を鳴らす", isOn: $s.playSounds)
@@ -125,27 +140,25 @@ private struct GeneralTab: View {
                         catch { launchAtLogin = SMAppService.mainApp.status == .enabled }
                     }
             }
-            if AppInfo.isDev {
-                Section("アップデート") {
+            Section("アップデート") {
+                if AppInfo.isDev {
                     Text("開発版（\(Updater.currentVersion)）は自動アップデートしません。製品版とは設定・許可が別です。")
                         .foregroundColor(.secondary)
-                }
-            } else {
-            Section("アップデート") {
-                Toggle("新しい版を自動で確認する（1 日 1 回）", isOn: $s.autoCheckUpdates)
-                HStack {
-                    Text("今の版：\(Updater.currentVersion)")
-                    if !updater.status.isEmpty { Text(updater.status).foregroundColor(.secondary) }
-                    Spacer()
-                    if updater.available != nil {
-                        Button("更新…") { updater.offerAvailable() }.disabled(updater.busy)
-                    } else {
-                        Button("今すぐ確認") { Task { await updater.check(userInitiated: true) } }.disabled(updater.busy)
+                } else {
+                    Toggle("新しい版を自動で確認する（1 日 1 回）", isOn: $s.autoCheckUpdates)
+                    HStack {
+                        Text("今の版：\(Updater.currentVersion)")
+                        if !updater.status.isEmpty { Text(updater.status).foregroundColor(.secondary) }
+                        Spacer()
+                        if updater.available != nil {
+                            Button("更新…") { updater.offerAvailable() }.disabled(updater.busy)
+                        } else {
+                            Button("今すぐ確認") { Task { await updater.check(userInitiated: true) } }.disabled(updater.busy)
+                        }
                     }
+                    Text("GitHub のリリースから新しい版をダウンロードして入れ替えます。設定・辞書・モデルはそのまま引き継がれます。")
+                        .note()
                 }
-                Text("GitHub のリリースから新しい版をダウンロードして入れ替えます。設定・辞書・モデルはそのまま引き継がれます。")
-                    .font(.caption).foregroundColor(.secondary)
-            }
             }
         }
         .formStyle(.grouped)
@@ -192,10 +205,10 @@ private struct ShortcutTab: View {
                         Text(String(format: "%.2f 秒", s.doubleTapInterval)).monospacedDigit().frame(width: 60)
                     }
                     Text("例：Space を2回（既定）、右⌘ を2回、fn を2回。Space の場合、1回目に入った空白は起動時に自動で消します。")
-                        .font(.caption).foregroundColor(.secondary)
+                        .note()
                 } else {
                     Text("例：⌥Space、⌃⇧D、F5。組み合わせのキーは入力欄には届きません。")
-                        .font(.caption).foregroundColor(.secondary)
+                        .note()
                 }
             }
             Section("入力中のキー") {
@@ -213,7 +226,7 @@ private struct ShortcutTab: View {
         HotkeyMonitor.paused = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { e in
             let code = UInt16(e.keyCode)
-            if e.type == .keyDown && code == 53 && kind == .doubleTap { stopRecording(); return nil }
+            if e.type == .keyDown && code == KeyCode.escape && kind == .doubleTap { stopRecording(); return nil }
             if e.type == .flagsChanged {
                 // 修飾キー単体は2回押しのときだけ使える
                 guard kind == .doubleTap, Hotkey.modifierKeyCodes.contains(code) else { return e }
@@ -230,8 +243,7 @@ private struct ShortcutTab: View {
                 s.hotkey = Hotkey(kind: .doubleTap, keyCode: code, modifiers: 0, label: label)
             } else {
                 let mods = UInt64(CGEventFlags(rawValue: UInt64(cgFlags(e.modifierFlags))).rawValue) & Hotkey.modifierMask
-                let isFKey = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113].contains(Int(code))
-                if mods == 0 && !isFKey { NSSound.beep(); return nil }  // 修飾キーなしの普通のキーは不可
+                if mods == 0 && !KeyCode.functionKeys.contains(code) { NSSound.beep(); return nil }  // 修飾キーなしの普通のキーは不可
                 s.hotkey = Hotkey(kind: .combo, keyCode: code, modifiers: mods, label: label)
             }
             stopRecording()
@@ -260,14 +272,43 @@ private struct ShortcutTab: View {
 
 private struct DictionaryTab: View {
     @ObservedObject var s = AppSettings.shared
-    @State private var written = ""
-    @State private var readings = ""
-    @State private var selection: DictionaryEntry.ID?
+    @State private var section = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("固有名詞や専門用語を登録すると、認識しやすくなり、その表記で入力されます。読みはカタカナかひらがなで、複数あればカンマで区切ります（例：表記「OilVoice」読み「オイルボイス」）。")
+            Text("固有名詞や専門用語を登録すると、認識しやすくなり、その表記で入力されます。語を一つずつ登録するほかに、辞書の JSON ファイルをライブラリとして参照できます（ファイルを編集すれば、そのまま反映されます）。")
                 .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Picker("", selection: $section) {
+                Text("個別に登録（\(s.dictionary.count) 語）").tag(0)
+                Text("ライブラリ（\(s.dictionaryLibraries.count) ファイル）").tag(1)
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            if section == 0 { DictionaryEntriesView() } else { DictionaryLibrariesView() }
+            Divider()
+            HStack {
+                Text("強める度合い")
+                Slider(value: $s.keywordsAlpha, in: 0.5...4, step: 0.5).frame(width: 140)
+                Text(String(format: "%.1f", s.keywordsAlpha)).monospacedDigit()
+                Spacer()
+                Text("使っている語：\(s.effectiveDictionary.count) 語").note()
+            }
+            Text("強めすぎると、言っていない語が出やすくなります。同じ表記の語は、個別に登録したものが優先されます。")
+                .note()
+        }
+    }
+}
+
+/// 個別に登録した語
+private struct DictionaryEntriesView: View {
+    @ObservedObject var s = AppSettings.shared
+    @State private var written = ""
+    @State private var readings = ""
+    @State private var selection: DictionaryEntry.ID?
+    @State private var pending: [DictionaryEntry]?
+    @State private var status = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 TextField("表記（例：GitHub）", text: $written)
                 TextField("読み（例：ギットハブ）", text: $readings)
@@ -281,46 +322,29 @@ private struct DictionaryTab: View {
             HStack {
                 Button("選んだ語を削除") { s.dictionary.removeAll { $0.id == selection } }.disabled(selection == nil)
                 Spacer()
-                Text("強める度合い")
-                Slider(value: $s.keywordsAlpha, in: 0.5...4, step: 0.5).frame(width: 140)
-                Text(String(format: "%.1f", s.keywordsAlpha)).monospacedDigit()
-            }
-            Text("「認識を強める」をオフにすると、認識結果の置換（読み → 表記）だけを行います。強めすぎると、言っていない語が出やすくなります。")
-                .font(.caption).foregroundColor(.secondary)
-            Divider().padding(.top, 4)
-            Text("Claude・ChatGPT で編集する").font(.headline)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("1.「AI への指示をコピー」を押し、Claude か ChatGPT に貼り付けて、最後に頼みたいことを書きます（例：「医療用語を 20 個追加して」「読みを見直して」）。\n2. 返ってきた JSON をコピーし、「クリップボードから読み込む」を押します。\nファイルでやりとりするときは、書き出したファイルを添付して頼み、返ってきたファイルを読み込みます。")
-                    .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Button("AI への指示をコピー") {
-                        DictionaryTransfer.copyToPasteboard(DictionaryTransfer.prompt(s.dictionary))
-                        status = "コピーしました。Claude か ChatGPT に貼り付けてください。"
-                    }
-                    Button("クリップボードから読み込む") {
-                        load(NSPasteboard.general.string(forType: .string))
-                    }
-                    Spacer()
-                    Button("ファイルに書き出す") { DictionaryTransfer.save(s.dictionary) }
-                    Button("ファイルから読み込む") { load(DictionaryTransfer.openFile(), fromFile: true) }
+                Button("AI への指示をコピー") {
+                    Pasteboard.copy(DictionaryTransfer.prompt(s.dictionary))
+                    status = "コピーしました。Claude か ChatGPT に貼り付けて、最後に頼みたいことを書いてください。"
                 }
-                if !status.isEmpty { Text(status).font(.caption).foregroundColor(.secondary) }
+                Button("クリップボードから読み込む") { load(Pasteboard.string) }
+                Button("ファイルに書き出す") { DictionaryTransfer.save(s.dictionary) }
             }
+            Text(status.isEmpty
+                 ? "読みはカタカナかひらがなで、複数あればカンマで区切ります。「認識を強める」をオフにすると、認識結果の置換（読み → 表記）だけを行います。Claude・ChatGPT で編集するときは、「AI への指示をコピー」で頼み、返ってきた JSON をコピーして「クリップボードから読み込む」を押します。"
+                 : status)
+                .note()
         }
         .alert("辞書を読み込む", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })) {
-            Button("置き換える") { apply(replace: true) }
             Button("追加・更新する") { apply(replace: false) }
+            Button("置き換える（今の語を消す）", role: .destructive) { apply(replace: true) }
             Button("キャンセル", role: .cancel) { pending = nil }
         } message: {
-            Text("\(pending?.count ?? 0) 語を読み込みます。今の辞書（\(s.dictionary.count) 語）をまるごと置き換えるか、同じ表記の語だけ更新して残りは追加するかを選んでください。")
+            Text("\(pending?.count ?? 0) 語を読み込みます。\n「追加・更新する」は、同じ表記の語だけ更新して、残りは今の語（\(s.dictionary.count) 語）に足します。「置き換える」は、今の語を消してこの語だけにします。")
         }
     }
 
-    @State private var pending: [DictionaryEntry]?
-    @State private var status = ""
-
-    private func load(_ text: String?, fromFile: Bool = false) {
-        guard let text else { if !fromFile { status = "クリップボードが空です。" }; return }
+    private func load(_ text: String?) {
+        guard let text else { status = "クリップボードが空です。"; return }
         guard let list = DictionaryTransfer.parse(text) else {
             status = "辞書の JSON として読めませんでした。返答の JSON 部分だけをコピーしているか確認してください。"
             return
@@ -330,8 +354,8 @@ private struct DictionaryTab: View {
 
     private func apply(replace: Bool) {
         guard let list = pending else { return }
-        s.dictionary = replace ? list : DictionaryTransfer.merge(s.dictionary, list)
-        status = "\(list.count) 語を読み込みました（今の辞書：\(s.dictionary.count) 語）。"
+        s.dictionary = replace ? list : s.dictionary.merging(list)
+        status = "\(list.count) 語を読み込みました（個別に登録した語：\(s.dictionary.count) 語）。"
         pending = nil
     }
 
@@ -340,6 +364,70 @@ private struct DictionaryTab: View {
         guard !w.isEmpty else { return }
         s.dictionary.append(DictionaryEntry(written: w, readings: readings.trimmingCharacters(in: .whitespaces)))
         written = ""; readings = ""
+    }
+}
+
+/// 参照する辞書ファイル
+private struct DictionaryLibrariesView: View {
+    @ObservedObject var s = AppSettings.shared
+    @State private var selection: DictionaryLibrary.ID?
+    /// 画面を描き直して、ファイルの状態を読み直すため
+    @State private var refresh = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Table($s.dictionaryLibraries, selection: $selection) {
+                TableColumn("使う") { $l in Toggle("", isOn: $l.enabled).labelsHidden() }.width(36)
+                TableColumn("ファイル") { $l in
+                    Text(l.name).help(l.path)
+                }
+                TableColumn("状態") { $l in
+                    let (text, ok) = state(l)
+                    Text(text).foregroundColor(ok ? .secondary : .red)
+                }.width(170)
+            }
+            .id(refresh)
+            HStack {
+                Button("ファイルを追加…") { addFiles() }
+                Button("参照をやめる") { s.dictionaryLibraries.removeAll { $0.id == selection } }.disabled(selection == nil)
+                Button("Finder で表示") {
+                    if let l = s.dictionaryLibraries.first(where: { $0.id == selection }) {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: l.path)])
+                    }
+                }.disabled(selection == nil)
+                Button("上へ") { move(-1) }.disabled(selection == nil)
+                Button("下へ") { move(1) }.disabled(selection == nil)
+                Spacer()
+                Button("読み直す") { refresh += 1 }
+            }
+            Text("ファイルの中身は取り込まず、場所だけを覚えます。音声入力のたびにファイルを読むので、ファイルを編集すれば次の入力から反映されます（ファイルを動かしたり名前を変えたりしたら、追加し直してください）。同じ表記の語は、下にあるファイルのものが使われます。「参照をやめる」でファイル自体は消えません。")
+                .note()
+        }
+        .onAppear { refresh += 1 }
+    }
+
+    private func state(_ l: DictionaryLibrary) -> (String, Bool) {
+        switch DictionaryLibraryLoader.load(l.path) {
+        case .ok(let list): return ("\(list.count) 語" + (l.enabled ? "" : "（使っていない）"), true)
+        case .missing: return ("ファイルが見つかりません", false)
+        case .invalid: return ("辞書の JSON として読めません", false)
+        }
+    }
+
+    private func addFiles() {
+        for url in DictionaryTransfer.chooseFiles() {
+            let path = url.standardizedFileURL.path
+            if s.dictionaryLibraries.contains(where: { $0.path == path }) { continue }
+            s.dictionaryLibraries.append(DictionaryLibrary(path: path))
+        }
+        refresh += 1
+    }
+
+    private func move(_ d: Int) {
+        guard let i = s.dictionaryLibraries.firstIndex(where: { $0.id == selection }) else { return }
+        let j = i + d
+        guard s.dictionaryLibraries.indices.contains(j) else { return }
+        s.dictionaryLibraries.swapAt(i, j)
     }
 }
 
@@ -360,7 +448,7 @@ private struct AITab: View {
                     set: { s.aiProvider = $0 ? .chatgpt : .none }
                 ))
                 Text("確定したときに、文字起こしを AI で読みやすく整えてから入力します。音声はクラウドに送らず、文字だけを送ります。")
-                    .font(.caption).foregroundColor(.secondary)
+                    .note()
             }
             if s.aiProvider == .chatgpt {
                 Section("ChatGPT") {
@@ -376,7 +464,7 @@ private struct AITab: View {
                             Button("ChatGPT でログイン") { auth.login() }
                         }
                     }
-                    if !auth.status.isEmpty { Text(auth.status).font(.caption).foregroundColor(.secondary) }
+                    if !auth.status.isEmpty { Text(auth.status).note() }
                     ModelField(title: "モデル", value: $s.chatgptModel, options: AIFormatter.chatgptModels)
                     Picker("推論の強さ", selection: $s.chatgptReasoning) {
                         Text("指定しない").tag("")
@@ -389,7 +477,7 @@ private struct AITab: View {
                 Section("文脈") {
                     Toggle("入力欄のカーソルの前の文（最大 \(InputContext.maxBefore) 文字）も参考として送る", isOn: $s.aiSendSurroundingText)
                     Text("前の文に合わせて、同音異義語や表記を直しやすくなります。入力先のアプリ名はいつも送ります。パスワード欄の文字は送りません。")
-                        .font(.caption).foregroundColor(.secondary)
+                        .note()
                 }
                 Section("指示") {
                     TextEditor(text: $s.aiPrompt).font(.system(size: 12)).frame(height: 110)
@@ -451,7 +539,7 @@ private struct ModelTab: View {
                 }
                 .onChange(of: s.modelVariant) { AppDelegate.shared?.prepareModel() }
                 Text("精度はどれもほぼ同じ（FLEURS 日本語の CER 4.4% 前後）で、速さも変わりません。小さいほどメモリが少なくて済みます。")
-                    .font(.caption).foregroundColor(.secondary)
+                    .note()
                 HStack {
                     statusView
                     Spacer()

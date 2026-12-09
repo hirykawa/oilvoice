@@ -1,5 +1,4 @@
 import AppKit
-import CryptoKit
 import Security
 
 /// GitHub Releases に新しい版があれば、ダウンロードしてアプリを入れ替え、起動し直す。
@@ -84,37 +83,29 @@ final class Updater: ObservableObject {
     }
 
     private func offer(_ r: Release, userInitiated: Bool) {
-        NSApp.activate(ignoringOtherApps: true)
-        let a = NSAlert()
-        a.messageText = "OilVoice \(r.version) があります"
         var info = "今の版：\(Self.currentVersion)\n設定・辞書・モデルはそのまま引き継がれます。更新すると OilVoice が終了し、自動で起動し直します。"
         let notes = r.notes.trimmingCharacters(in: .whitespacesAndNewlines)
         if !notes.isEmpty { info += "\n\n" + (notes.count > 700 ? String(notes.prefix(700)) + "…" : notes) }
-        a.informativeText = info
-        a.addButton(withTitle: "今すぐ更新")
-        a.addButton(withTitle: "あとで")
-        if !userInitiated { a.addButton(withTitle: "この版をスキップ") }
-        switch a.runModal() {
+        let buttons = ["今すぐ更新", "あとで"] + (userInitiated ? [] : ["この版をスキップ"])
+        switch alert("OilVoice \(r.version) があります", info, buttons: buttons) {
         case .alertFirstButtonReturn: Task { await install(r) }
         case .alertThirdButtonReturn: d.set(r.version, forKey: "updateSkippedVersion")
         default: break
         }
     }
 
-    private func alert(_ title: String, _ text: String) {
+    /// 知らせを出して、押されたボタンを返す（buttons が空なら「OK」だけ）
+    @discardableResult
+    private func alert(_ title: String, _ text: String, buttons: [String] = []) -> NSApplication.ModalResponse {
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
         a.messageText = title
         a.informativeText = text
-        a.runModal()
+        buttons.forEach { a.addButton(withTitle: $0) }
+        return a.runModal()
     }
 
     // MARK: 入れ替え
-
-    struct Failure: LocalizedError {
-        let message: String
-        var errorDescription: String? { message }
-    }
 
     func install(_ r: Release) async {
         guard !busy else { return }
@@ -125,14 +116,14 @@ final class Updater: ObservableObject {
         do {
             let target = Bundle.main.bundleURL
             guard fm.isWritableFile(atPath: target.deletingLastPathComponent().path) else {
-                throw Failure(message: "\(target.deletingLastPathComponent().path) に書き込めないため、自動で更新できません。リリースのページからダウンロードしてください。")
+                throw AppError("\(target.deletingLastPathComponent().path) に書き込めないため、自動で更新できません。リリースのページからダウンロードしてください。")
             }
             try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
 
             status = "ダウンロード中…（\(r.version)）"
             let zip = tmp.appendingPathComponent(r.zipName)
             let (dl, resp) = try await URLSession.shared.download(from: r.zip)
-            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw Failure(message: "ダウンロードに失敗しました") }
+            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw AppError("ダウンロードに失敗しました") }
             try fm.moveItem(at: dl, to: zip)
 
             status = "確認中…"
@@ -160,13 +151,9 @@ final class Updater: ObservableObject {
             try? fm.removeItem(at: tmp)
             status = "更新できませんでした：\(error.localizedDescription)"
             DebugLog.log("update failed: \(error.localizedDescription)")
-            let a = NSAlert()
-            a.messageText = "更新できませんでした"
-            a.informativeText = error.localizedDescription
-            a.addButton(withTitle: "リリースのページを開く")
-            a.addButton(withTitle: "閉じる")
-            NSApp.activate(ignoringOtherApps: true)
-            if a.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(r.page) }
+            if alert("更新できませんでした", error.localizedDescription, buttons: ["リリースのページを開く", "閉じる"]) == .alertFirstButtonReturn {
+                NSWorkspace.shared.open(r.page)
+            }
         }
     }
 
@@ -200,7 +187,7 @@ final class Updater: ObservableObject {
               let tag = j["tag_name"] as? String,
               let page = (j["html_url"] as? String).flatMap(URL.init(string:)),
               let assets = j["assets"] as? [[String: Any]]
-        else { throw Failure(message: "GitHub からリリースの情報を取得できませんでした") }
+        else { throw AppError("GitHub からリリースの情報を取得できませんでした") }
         func asset(_ match: (String) -> Bool) -> (String, URL)? {
             for a in assets {
                 if let n = a["name"] as? String, match(n),
@@ -209,7 +196,7 @@ final class Updater: ObservableObject {
             return nil
         }
         guard let zip = asset({ $0.hasSuffix("-macos-arm64.zip") }) else {
-            throw Failure(message: "リリースにアプリの zip がありません")
+            throw AppError("リリースにアプリの zip がありません")
         }
         let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
         return Release(version: version, notes: j["body"] as? String ?? "", page: page,
@@ -228,30 +215,29 @@ final class Updater: ObservableObject {
     }
 
     nonisolated static func verifyChecksum(_ file: URL, name: String, sums: URL?) async throws {
-        guard let sums else { throw Failure(message: "リリースに SHA256SUMS.txt がありません") }
+        guard let sums else { throw AppError("リリースに SHA256SUMS.txt がありません") }
         let (data, _) = try await URLSession.shared.data(from: sums)
         let text = String(data: data, encoding: .utf8) ?? ""
         guard let line = text.split(separator: "\n").first(where: { $0.hasSuffix(" \(name)") || $0.hasSuffix("*\(name)") }),
               let expected = line.split(separator: " ").first.map({ $0.lowercased() })
-        else { throw Failure(message: "SHA256SUMS.txt に \(name) がありません") }
-        let actual = SHA256.hash(data: try Data(contentsOf: file)).map { String(format: "%02x", $0) }.joined()
-        guard actual == expected else { throw Failure(message: "ダウンロードしたファイルの SHA-256 が一致しません") }
+        else { throw AppError("SHA256SUMS.txt に \(name) がありません") }
+        guard try sha256Hex(of: file) == expected else { throw AppError("ダウンロードしたファイルの SHA-256 が一致しません") }
     }
 
     /// バンドル ID・版・署名（指定要件）が正しいか
     nonisolated static func verifyBundle(_ app: URL, version: String) throws {
         guard let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
               info["CFBundleIdentifier"] as? String == bundleID
-        else { throw Failure(message: "ダウンロードしたアプリが OilVoice ではありません") }
+        else { throw AppError("ダウンロードしたアプリが OilVoice ではありません") }
         guard info["CFBundleShortVersionString"] as? String == version else {
-            throw Failure(message: "ダウンロードしたアプリの版が \(version) ではありません")
+            throw AppError("ダウンロードしたアプリの版が \(version) ではありません")
         }
         var code: SecStaticCode?
         var req: SecRequirement?
         guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
               SecRequirementCreateWithString("identifier \"\(bundleID)\"" as CFString, [], &req) == errSecSuccess,
               SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate), req) == errSecSuccess
-        else { throw Failure(message: "ダウンロードしたアプリの署名を確認できませんでした") }
+        else { throw AppError("ダウンロードしたアプリの署名を確認できませんでした") }
     }
 
     @discardableResult
@@ -262,7 +248,7 @@ final class Updater: ObservableObject {
         try p.run()
         p.waitUntilExit()
         guard p.terminationStatus == 0 else {
-            throw Failure(message: "\(URL(fileURLWithPath: path).lastPathComponent) が失敗しました（\(p.terminationStatus)）")
+            throw AppError("\(URL(fileURLWithPath: path).lastPathComponent) が失敗しました（\(p.terminationStatus)）")
         }
         return p.terminationStatus
     }

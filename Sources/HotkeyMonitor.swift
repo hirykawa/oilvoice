@@ -98,13 +98,13 @@ final class HotkeyMonitor {
             // 別のアプリで作業している間は、Return / Esc を横取りしない（確定はショートカットかパネルのボタンで）
             let elsewhere = targetPid.map { NSWorkspace.shared.frontmostApplication?.processIdentifier != $0 } ?? false
             if sessionActive {
-                if (code == 36 || code == 76) && plain && !elsewhere {
+                if (code == KeyCode.returnKey || code == KeyCode.enter) && plain && !elsewhere {
                     DebugLog.log("hotkey: Return during session")
                     swallowKeyUp.insert(code)
                     if !isRepeat { fire(onConfirm) }
                     return nil
                 }
-                if code == 53 && !elsewhere {
+                if code == KeyCode.escape && !elsewhere {
                     swallowKeyUp.insert(code)
                     if !isRepeat { fire(onCancel) }
                     return nil
@@ -132,7 +132,7 @@ final class HotkeyMonitor {
                         // 2回目は入力欄に渡さない（1回目はそのまま渡っている）
                         swallowKeyUp.insert(code)
                         // Space の1回目で入った空白を消す
-                        if code == 49 { SyntheticKeys.press(SyntheticKeys.deleteKey) }
+                        if code == KeyCode.space { SyntheticKeys.press(KeyCode.delete) }
                         fire(onTrigger)
                         return nil
                     }

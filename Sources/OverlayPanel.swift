@@ -105,7 +105,7 @@ struct OverlayView: View {
         }
     }
 
-    private var body_text: Text {
+    private var bodyText: Text {
         if case .error(let m) = controller.phase {
             return Text(m).foregroundColor(Color(red: 1.0, green: 0.72, blue: 0.35))
         }
@@ -121,7 +121,7 @@ struct OverlayView: View {
         }
         var t = Text(controller.committedText).foregroundColor(.white)
         if !controller.partialText.isEmpty {
-            t = t + Text(controller.committedText.isEmpty ? "" : "") + Text(controller.partialText).foregroundColor(.white.opacity(0.68))
+            t = t + Text(controller.partialText).foregroundColor(.white.opacity(0.68))
         }
         if case .listening = controller.phase { t = t + Text("  ") + dot }
         return t
@@ -131,7 +131,7 @@ struct OverlayView: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
-                    body_text
+                    bodyText
                         .font(.system(size: 17, weight: .medium))
                         .lineSpacing(5)
                         .frame(maxWidth: .infinity, alignment: .leading)
