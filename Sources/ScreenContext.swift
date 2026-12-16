@@ -24,8 +24,8 @@ enum ScreenContext {
     private static var cache: [CGWindowID: (at: Date, terms: [String])] = [:]
 
     /// 画面に見えているウインドウから語を拾う。失敗したときは空を返す。メインスレッド以外で結果を返す。
-    /// 読むのは「入力中のアプリのいちばん手前のウインドウ」と「各ディスプレイでいちばん上に出ているウインドウ」。
-    /// 外部ディスプレイをつないでいれば、それぞれの画面の一番上のウインドウも読む。入力欄に近いウインドウの語ほど多く入れる。
+    /// 読むのは、音声入力を始めたディスプレイだけ：「入力中のアプリのいちばん手前のウインドウ」と「そのディスプレイでいちばん上に出ているウインドウ」。
+    /// ディスプレイが複数あっても、ほかのディスプレイのウインドウは読まない。
     static func collect(limit: Int, completion: @escaping ([String]) -> Void) {
         guard hasPermission else { completion([]); return }
         let targets = targetWindows(frontPID: NSWorkspace.shared.frontmostApplication?.processIdentifier)
@@ -72,10 +72,11 @@ enum ScreenContext {
         }
     }
 
-    /// 語を取る割合。入力中のウインドウ : 同じディスプレイの一番上 : ほかのディスプレイの一番上
-    static let frontWeight = 3, sameDisplayWeight = 2, otherDisplayWeight = 1
+    /// 語を取る割合。入力中のウインドウ : 同じディスプレイの一番上
+    static let frontWeight = 3, sameDisplayWeight = 2
 
-    /// 読むウインドウと、語を取る割合を決める。先頭は入力中のアプリのウインドウ、続いて各ディスプレイの一番上のウインドウ（重複なし）
+    /// 読むウインドウと、語を取る割合を決める。先頭は入力中のアプリのウインドウ、続いて同じディスプレイの一番上のウインドウ（別のウインドウなら）。
+    /// 入力中のアプリにウインドウがないときは、マウスのあるディスプレイの一番上のウインドウを読む
     static func targetWindows(frontPID: pid_t?) -> [(id: CGWindowID, weight: Int)] {
         // CGWindowList は全部のディスプレイを通して手前から順に並ぶ
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
@@ -107,15 +108,18 @@ enum ScreenContext {
             if let d, top[d] == nil { top[d] = id }
             if front != nil, top.count == displays.count { break }
         }
-        var result: [(id: CGWindowID, weight: Int)] = front.map { [($0, frontWeight)] } ?? []
-        for (d, _) in displays {
-            guard let id = top[d], !result.contains(where: { $0.id == id }) else { continue }
-            result.append((id, d == frontDisplay ? sameDisplayWeight : otherDisplayWeight))
+        guard let front else {
+            // CGEvent の位置は CGDisplayBounds と同じ座標（左上が原点）
+            let mouse = CGEvent(source: nil)?.location
+            let d = mouse.flatMap { m in displays.first(where: { $0.1.contains(m) })?.0 } ?? CGMainDisplayID()
+            return top[d].map { [($0, frontWeight)] } ?? []
         }
+        var result: [(id: CGWindowID, weight: Int)] = [(front, frontWeight)]
+        if let d = frontDisplay, let id = top[d], id != front { result.append((id, sameDisplayWeight)) }
         return result
     }
 
-    /// 各ウインドウの語を、割合（weights）の数ずつ順番に取って並べる。どの画面の語も入り、入力欄に近い画面の語が多くなる。
+    /// 各ウインドウの語を、割合（weights）の数ずつ順番に取って並べる。どのウインドウの語も入り、入力中のウインドウの語が多くなる。
     /// あるウインドウの語が尽きたら、残りの枠はほかのウインドウの語で埋める
     static func interleave(_ lists: [[String]], weights: [Int], limit: Int) -> [String] {
         var out: [String] = []
@@ -279,8 +283,34 @@ enum ScreenContext {
 
     // MARK: - 調整用
 
+    /// OILVOICE_SCREEN_DUMP=windows：今の画面で、どのウインドウを読むことになるかを標準出力に出す。
+    /// OILVOICE_SCREEN_PID=<pid> で、入力中のアプリを指定できる（なければ最前面のアプリ）
+    static func dumpWindows() -> Never {
+        let env = ProcessInfo.processInfo.environment
+        let pid = env["OILVOICE_SCREEN_PID"].flatMap { pid_t($0) } ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        CGGetActiveDisplayList(UInt32(ids.count), &ids, &count)
+        let displays = ids.prefix(Int(count)).map { ($0, CGDisplayBounds($0)) }
+        displays.forEach { print("display \($0.0)\(CGDisplayIsMain($0.0) != 0 ? " (main)" : "") \($0.1)") }
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        func describe(_ id: CGWindowID) -> String {
+            guard let w = list.first(where: { ($0[kCGWindowNumber as String] as? CGWindowID) == id }),
+                  let b = w[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: b as CFDictionary) else { return "?" }
+            let d = displays.first(where: { $0.1.contains(CGPoint(x: rect.midX, y: rect.midY)) })?.0 ?? 0
+            return "\(w[kCGWindowOwnerName as String] as? String ?? "?") (pid \(w[kCGWindowOwnerPID as String] as? pid_t ?? 0)) display \(d)"
+        }
+        print("front pid \(pid.map(String.init) ?? "nil")")
+        let targets = targetWindows(frontPID: pid)
+        targets.forEach { print("read window \($0.id) weight \($0.weight): \(describe($0.id))") }
+        if targets.isEmpty { print("read nothing") }
+        exit(0)
+    }
+
     /// OILVOICE_SCREEN_DUMP=<画像>：画像を OCR して拾った語を標準出力に出す（抽出の調整用）
     static func dump(path: String) -> Never {
+        if path == "windows" { dumpWindows() }
         guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
             print("画像を開けません: \(path)"); exit(1)

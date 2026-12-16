@@ -110,7 +110,7 @@ final class DictationController: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in self?.reset() }
     }
 
-    /// 画面に見えているウインドウ（入力中のアプリと、各ディスプレイの一番上）の語を拾い、届いたら以降の認識の語彙に足す（録音はその間も進める）
+    /// 画面に見えているウインドウ（音声入力を始めたディスプレイの、入力中のアプリと一番上）の語を拾い、届いたら以降の認識の語彙に足す（録音はその間も進める）
     private func collectScreenTerms() {
         let gen = generation
         let base = keywords
