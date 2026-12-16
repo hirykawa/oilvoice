@@ -191,6 +191,8 @@ final class AppSettings: ObservableObject {
     /// AI 整形に、入力欄のカーソルの前の文を参考として渡す
     @Published var aiSendSurroundingText: Bool
     @Published var autoCheckUpdates: Bool
+    /// 匿名の利用通知（ランダムな ID と版）を 1 日 1 回送る
+    @Published var sendUsagePing: Bool
     @Published var insertMethod: InsertMethod
     /// 最前面のウインドウの文字を OCR して、そこにある語を認識で出やすくする
     @Published var useScreenContext: Bool
@@ -237,6 +239,7 @@ final class AppSettings: ObservableObject {
         voiceProcessing = d.object(forKey: "voiceProcessing") as? Bool ?? false
         aiSendSurroundingText = d.object(forKey: "aiSendSurroundingText") as? Bool ?? false
         autoCheckUpdates = d.object(forKey: "autoCheckUpdates") as? Bool ?? true
+        sendUsagePing = d.object(forKey: "sendUsagePing") as? Bool ?? true
         insertMethod = InsertMethod(rawValue: d.string(forKey: "insertMethod") ?? "") ?? .type
         useScreenContext = d.object(forKey: "useScreenContext") as? Bool ?? true
         // 既定を 60 → 100 語に上げた。以前の既定（60）のままなら移す
@@ -274,6 +277,7 @@ final class AppSettings: ObservableObject {
         d.set(voiceProcessing, forKey: "voiceProcessing")
         d.set(aiSendSurroundingText, forKey: "aiSendSurroundingText")
         d.set(autoCheckUpdates, forKey: "autoCheckUpdates")
+        d.set(sendUsagePing, forKey: "sendUsagePing")
         d.set(insertMethod.rawValue, forKey: "insertMethod")
         d.set(useScreenContext, forKey: "useScreenContext")
         d.set(screenContextLimit, forKey: "screenContextLimit")

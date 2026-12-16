@@ -90,7 +90,7 @@ grep -E 'http://' "$OUT/urls.txt" | grep -vE 'http://(127\.0\.0\.1|localhost)' >
 if [ -s "$OUT/http.txt" ]; then FAIL "http" "暗号化されていない通信先"; detail "$OUT/http.txt"
 else PASS "http" "外部への通信はすべて https（localhost のみ http）"; fi
 hosts=$(grep -oE 'https://[^/"]+' "$OUT/urls.txt" | sed 's#.*//##' | sort -u | tr '\n' ' ')
-known="api.github.com auth.openai.com chatgpt.com huggingface.co api.openai.com"
+known="api.github.com auth.openai.com chatgpt.com huggingface.co api.openai.com nom.telemetrydeck.com"
 unknown=""; for h in $hosts; do case " $known " in *" $h "*) ;; *) unknown="$unknown $h";; esac; done
 if [ -n "$unknown" ]; then WARN "endpoints" "新しい通信先:$unknown（README・プライバシーの説明と合っているか確かめる）"
 else PASS "endpoints" "$hosts"; fi

@@ -7,6 +7,7 @@
 #   make dist       製品版の DMG・ZIP・SHA256SUMS.txt を dist/ に作る（リリース用）
 #   make eval       精度を測る（eval/data/ の音声を認識して CER を出す。eval/README.md）
 #   make eval-samples  評価用の読み上げ音声を eval/data/ に作る
+#   make stats      版ごとのダウンロード数を出す（GitHub Releases。gh が必要）
 #   make clean      アプリのビルド成果物を消す（speech.cpp のビルドは残す）
 
 # 開発版はバンドル ID と名前を変え、設定・キーチェーン・ログ・許可を製品版と分ける
@@ -27,7 +28,7 @@ MIN_MACOS   := 14.0
 SOURCES     := $(wildcard Sources/*.swift)
 SPEECH_LIB  := $(SPEECH_BLD)/libspeech-static.a
 
-.PHONY: all speech app run release install dist clean distclean eval eval-samples
+.PHONY: all speech app run release install dist clean distclean eval eval-samples stats
 
 all: app
 
@@ -118,6 +119,15 @@ eval-samples:
 	  printf '%s\n' "$$text" > "$(EVAL_DIR)/say-$$id.txt"; \
 	  echo "$(EVAL_DIR)/say-$$id.wav"; \
 	done
+
+# 版ごとのダウンロード数。dmg は新しく入れた回数、zip はアプリ内のアップデートで入れた回数の目安
+# （手で落とした回数も混ざる。更新せずに使い続けている人は数えられない）
+REPO := hirykawa/oilvoice
+stats:
+	@gh api 'repos/$(REPO)/releases?per_page=100' --jq '.[] | [.tag_name, .published_at[:10], ([.assets[] | select(.name | endswith(".dmg")) | .download_count] | add // 0), ([.assets[] | select(.name | endswith(".zip")) | .download_count] | add // 0)] | @tsv' \
+	  | awk -F'\t' 'BEGIN { printf "%-10s %-12s %10s %16s\n", "版", "公開日", "dmg(新規)", "zip(アップデート)" } \
+	      { printf "%-10s %-12s %8d %14d\n", $$1, $$2, $$3, $$4; d += $$3; z += $$4 } \
+	      END { printf "%-10s %-12s %8d %14d\n", "合計", "", d, z }'
 
 clean:
 	rm -rf $(BUILD)

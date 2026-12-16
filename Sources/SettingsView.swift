@@ -160,6 +160,13 @@ private struct GeneralTab: View {
                         .note()
                 }
             }
+            if !AppInfo.isDev {
+                Section("利用状況") {
+                    Toggle("匿名の利用状況を送る（1 日 1 回）", isOn: $s.sendUsagePing)
+                    Text("使っている台数を知るために、この Mac 用のランダムな ID とアプリの版だけを TelemetryDeck に送ります。話した内容・入力した文字・画面の文字・辞書は送りません。")
+                        .note()
+                }
+            }
         }
         .formStyle(.grouped)
         .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in
