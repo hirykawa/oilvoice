@@ -1,4 +1,4 @@
-# OilVoice — Haas-ja-v1.0 (speech.cpp) を使った macOS 音声入力アプリ
+# OilVoice — Haas-ja-v1.5 (speech.cpp) を使った macOS 音声入力アプリ
 #
 #   make            開発版 build/OilVoice Dev.app を作る（製品版と並べて使える）
 #   make run        開発版をビルドして起動

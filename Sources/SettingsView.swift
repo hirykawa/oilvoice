@@ -538,7 +538,7 @@ private struct ModelTab: View {
 
     var body: some View {
         Form {
-            Section("音声認識モデル：Haas-ja-v1.0（Third Intelligence、Apache-2.0）") {
+            Section("音声認識モデル：Haas-ja-v1.5（Third Intelligence、Apache-2.0）") {
                 Picker("量子化", selection: $s.modelVariant) {
                     ForEach(ModelVariant.allCases) { v in
                         Text(v.label + (m.isInstalled(v) ? "  ✓" : "")).tag(v)

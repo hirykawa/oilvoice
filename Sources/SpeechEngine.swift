@@ -1,6 +1,6 @@
 import Foundation
 
-/// speech.cpp（MIT）の C API を包む。認識モデル Haas-ja-v1.0 と Silero VAD を1つずつ持つ。
+/// speech.cpp（MIT）の C API を包む。認識モデル Haas-ja-v1.5 と Silero VAD を1つずつ持つ。
 /// speech.cpp のモデルは同時に1リクエストしか処理しないので、呼び出しはすべて `queue` に直列化する。
 final class SpeechEngine {
     static let shared = SpeechEngine()

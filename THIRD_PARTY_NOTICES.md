@@ -7,7 +7,7 @@ OilVoice は次のソフトウェアとモデルを使っています。各ラ�
 
 | 名前 | 用途 | ライセンス | 著作権者 | 入手元 |
 |---|---|---|---|---|
-| speech.cpp 0.10.1 | 音声認識・音声区間検出の実行エンジン（静的リンク） | MIT License | Copyright (c) 2026 Sakasegawa | https://github.com/nyosegawa/speech.cpp |
+| speech.cpp 0.19.0（main f3dfc88） | 音声認識・音声区間検出の実行エンジン（静的リンク） | MIT License | Copyright (c) 2026 Sakasegawa | https://github.com/nyosegawa/speech.cpp |
 | ggml（speech.cpp の submodule） | 推論ライブラリ（Metal） | MIT License | Copyright (c) 2023-2026 The ggml authors | https://github.com/nyosegawa/ggml |
 
 ## 初回起動時にダウンロードするモデル
@@ -16,10 +16,10 @@ OilVoice は次のソフトウェアとモデルを使っています。各ラ�
 
 | 名前 | 用途 | ライセンス | 著作権者 | 入手元 |
 |---|---|---|---|---|
-| Haas-ja-v1.0（GGUF 版） | 日本語の音声認識 | Apache License 2.0 | Third Intelligence（GGUF 変換：sakasegawa） | https://huggingface.co/third-intelligence/Haas-ja-v1.0 / https://huggingface.co/sakasegawa/Haas-ja-v1.0-GGUF |
+| Haas-ja-v1.5（GGUF 版） | 日本語の音声認識 | Apache License 2.0 | Third Intelligence（GGUF 変換：sakasegawa） | https://huggingface.co/third-intelligence/Haas-ja-v1.5 / https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF |
 | Silero VAD v6.2（GGUF 版） | 話している区間の検出 | MIT License | Copyright (c) 2020-present Silero Team | https://github.com/snakers4/silero-vad / https://huggingface.co/sakasegawa/silero-vad-GGUF |
 
-Haas-ja-v1.0 GGUF は speech.cpp の `convert.py` と `speech quantize` で元のチェックポイントから変換・量子化されたものです。
+Haas-ja-v1.5 GGUF は speech.cpp の `convert.py` と `speech quantize` で元のチェックポイントから変換・量子化されたものです。
 OilVoice はモデルの重みを改変していません。
 
 ## 外部サービス（任意）

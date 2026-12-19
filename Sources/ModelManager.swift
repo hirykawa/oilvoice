@@ -1,12 +1,12 @@
 import Foundation
 
 /// モデルファイルを Hugging Face から取得して ~/Library/Application Support/OilVoice/Models に置く。
-/// Haas-ja-v1.0 GGUF（Apache-2.0）と Silero VAD GGUF（MIT）。どちらも固定リビジョンと SHA-256 で確認する。
+/// Haas-ja-v1.5 GGUF（Apache-2.0）と Silero VAD GGUF（MIT）。どちらも固定リビジョンと SHA-256 で確認する。
 final class ModelManager: NSObject, ObservableObject, URLSessionDownloadDelegate {
     static let shared = ModelManager()
 
-    static let haasRepo = "sakasegawa/Haas-ja-v1.0-GGUF"
-    static let haasRevision = "6b965d5007ba780585de51549d57a8c1c0d67c7e"
+    static let haasRepo = "sakasegawa/Haas-ja-v1.5-GGUF"
+    static let haasRevision = "ddee7137f2df76c246607664c136d2a29aba30a2"
     static let vadRepo = "sakasegawa/silero-vad-GGUF"
     static let vadRevision = "7fcb7aa2a70c312f8579fc987b3e1cdecf9321ca"
     static let vadFile = "silero-vad-309K-v6.2-F32.gguf"
@@ -62,7 +62,18 @@ final class ModelManager: NSObject, ObservableObject, URLSessionDownloadDelegate
             try await fetch(repo: Self.haasRepo, revision: Self.haasRevision, file: variant.fileName,
                             sha: variant.sha256, to: path(for: variant), label: "Haas-ja \(variant.rawValue.uppercased())")
         }
+        removeOldModels()
         await MainActor.run { self.state = .ready }
+    }
+
+    /// 以前の版のモデル（Haas-ja-v1.0）は使わないので消す。
+    /// 置き場は製品版と共有なので、開発版では消さない（入っている製品版がまだ使うことがある）
+    private func removeOldModels() {
+        guard !AppInfo.isDev else { return }
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for f in files where f.hasPrefix("Haas-616M-ja-v1.0-") && f.hasSuffix(".gguf") {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(f))
+        }
     }
 
     func delete(_ variant: ModelVariant) {
