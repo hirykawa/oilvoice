@@ -114,6 +114,27 @@ enum InsertMethod: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// 認識の書き方（Haas-ja-v1.5 の transcript_mode）
+enum TranscriptMode: String, Codable, CaseIterable, Identifiable {
+    case intended, verbatim
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .verbatim: return "話したとおりに書く"
+        case .intended: return "言いたかったことを書く（「えーと」や言い直しを除く）"
+        }
+    }
+}
+
+/// フォーカスモードで追う、自分の声の声紋（192 個の数）。録音そのものは残さない
+enum FocusVoice {
+    static let url: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("OilVoice/Voice/me.gguf")
+    static var exists: Bool { FileManager.default.fileExists(atPath: url.path) }
+    static var registeredAt: Date? { (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date }
+    static func remove() { try? FileManager.default.removeItem(at: url) }
+}
+
 enum AIProvider: String, Codable, CaseIterable, Identifiable {
     case none, chatgpt
     var id: String { rawValue }
@@ -173,6 +194,9 @@ final class AppSettings: ObservableObject {
     @Published var autoSendEnabled: Bool
     @Published var autoSendPhrases: String
     @Published var removeFillers: Bool
+    @Published var transcriptMode: TranscriptMode
+    /// 登録した自分の声だけを追って認識する（フォーカスモード）
+    @Published var focusEnabled: Bool
     @Published var addFinalPeriod: Bool
     /// 個別に登録した語
     @Published var dictionary: [DictionaryEntry]
@@ -222,6 +246,8 @@ final class AppSettings: ObservableObject {
         autoSendPhrases = d.string(forKey: "autoSendPhrases") ?? "送信して,送信してください,送信します,送信"
         removeFillers = d.object(forKey: "removeFillers") as? Bool ?? true
         addFinalPeriod = d.object(forKey: "addFinalPeriod") as? Bool ?? false
+        transcriptMode = TranscriptMode(rawValue: d.string(forKey: "transcriptMode") ?? "") ?? .intended
+        focusEnabled = d.object(forKey: "focusEnabled") as? Bool ?? false
         dictionary = Self.decode([DictionaryEntry].self, d.data(forKey: "dictionary")) ?? []
         dictionaryLibraries = Self.decode([DictionaryLibrary].self, d.data(forKey: "dictionaryLibraries")) ?? []
         keywordsAlpha = d.object(forKey: "keywordsAlpha") as? Double ?? 2.0
@@ -249,11 +275,12 @@ final class AppSettings: ObservableObject {
             d.set(true, forKey: "screenContextLimitV2")
         }
         screenContextLimit = limit
+        applyRecognitionOptions()
 
-        // どの値が変わっても保存する
+        // どの値が変わっても保存し、認識のしかたを入れ直す
         objectWillChange
             .debounce(for: .milliseconds(200), scheduler: RunLoop.main)
-            .sink { [weak self] in self?.save() }
+            .sink { [weak self] in self?.save(); self?.applyRecognitionOptions() }
             .store(in: &bag)
     }
 
@@ -264,6 +291,8 @@ final class AppSettings: ObservableObject {
         d.set(autoSendPhrases, forKey: "autoSendPhrases")
         d.set(removeFillers, forKey: "removeFillers")
         d.set(addFinalPeriod, forKey: "addFinalPeriod")
+        d.set(transcriptMode.rawValue, forKey: "transcriptMode")
+        d.set(focusEnabled, forKey: "focusEnabled")
         d.set(Self.encode(dictionary), forKey: "dictionary")
         d.set(Self.encode(dictionaryLibraries), forKey: "dictionaryLibraries")
         d.set(keywordsAlpha, forKey: "keywordsAlpha")
@@ -281,6 +310,12 @@ final class AppSettings: ObservableObject {
         d.set(insertMethod.rawValue, forKey: "insertMethod")
         d.set(useScreenContext, forKey: "useScreenContext")
         d.set(screenContextLimit, forKey: "screenContextLimit")
+    }
+
+    /// 認識のしかた（書き方と、追う声）を認識エンジンに入れる。声を登録し直したときも呼ぶ
+    func applyRecognitionOptions() {
+        SpeechEngine.shared.options = .init(transcriptMode: transcriptMode.rawValue,
+                                            voicePath: focusEnabled && FocusVoice.exists ? FocusVoice.url.path : nil)
     }
 
     /// 実際に使う辞書：有効なライブラリを順に重ね、最後に個別登録の語を重ねる（同じ表記なら個別登録が勝つ）。

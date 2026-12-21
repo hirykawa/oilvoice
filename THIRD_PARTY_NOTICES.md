@@ -7,7 +7,7 @@ OilVoice は次のソフトウェアとモデルを使っています。各ラ�
 
 | 名前 | 用途 | ライセンス | 著作権者 | 入手元 |
 |---|---|---|---|---|
-| speech.cpp 0.19.0（main f3dfc88） | 音声認識・音声区間検出の実行エンジン（静的リンク） | MIT License | Copyright (c) 2026 Sakasegawa | https://github.com/nyosegawa/speech.cpp |
+| speech.cpp 0.20.0 | 音声認識・音声区間検出の実行エンジン（静的リンク） | MIT License | Copyright (c) 2026 Sakasegawa | https://github.com/nyosegawa/speech.cpp |
 | ggml（speech.cpp の submodule） | 推論ライブラリ（Metal） | MIT License | Copyright (c) 2023-2026 The ggml authors | https://github.com/nyosegawa/ggml |
 
 ## 初回起動時にダウンロードするモデル

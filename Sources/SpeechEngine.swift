@@ -17,6 +17,22 @@ final class SpeechEngine {
     var isLoaded: Bool { flagLock.lock(); defer { flagLock.unlock() }; return loadedFlag }
     private func setLoaded(_ v: Bool) { flagLock.lock(); loadedFlag = v; flagLock.unlock() }
 
+    /// 認識のしかた。設定が変わるたびにメインスレッドから入れ、認識のたびに読む
+    struct Options: Equatable {
+        /// "verbatim"（話したとおり）か "intended"（フィラーや言い直しを除いた、言いたかった文）
+        var transcriptMode = "verbatim"
+        /// フォーカスモードで追う声（声紋のファイル）。nil なら誰の声も追わない
+        var voicePath: String?
+    }
+    private var optionsValue = Options()
+    var options: Options {
+        get { flagLock.lock(); defer { flagLock.unlock() }; return optionsValue }
+        set { flagLock.lock(); optionsValue = newValue; flagLock.unlock() }
+    }
+    /// モデルに加えた声：声紋ファイル（パスと更新日時）→ 声の名前。`queue` の上だけで触る。
+    /// speech.cpp には声を外す API がないので、登録し直したら別の名前で加える
+    private var addedVoices: [String: String] = [:]
+
     private static func check(_ status: speech_status, _ what: String) throws {
         if status.rawValue < 0 {
             let detail = speech_last_error().map { String(cString: $0) } ?? ""
@@ -55,6 +71,7 @@ final class SpeechEngine {
             }
             asr = a
             vad = v
+            addedVoices = [:]
             loadedPath = asrPath
             setLoaded(true)
         }
@@ -65,6 +82,7 @@ final class SpeechEngine {
         queue.sync {
             if let a = asr { speech_model_free(a); asr = nil }
             if let v = vad { speech_model_free(v); vad = nil }
+            addedVoices = [:]
             loadedPath = nil
         }
     }
@@ -86,9 +104,68 @@ final class SpeechEngine {
             try Self.check(speech_request_set_float(req, SPEECH_OPT_KEYWORDS_ALPHA, alpha), "keywords_alpha")
             try Self.check(speech_request_set_bool(req, SPEECH_OPT_KEYWORDS_GUARD, guardKeywords ? 1 : 0), "keywords_guard")
         }
+        let opt = options
+        if opt.transcriptMode != "verbatim" {
+            try Self.check(speech_request_set_string(req, SPEECH_OPT_TRANSCRIPT_MODE, opt.transcriptMode), "transcript_mode")
+        }
+        if let path = opt.voicePath, let name = voiceName(for: path, model: asr) {
+            try Self.check(speech_request_set_string(req, SPEECH_OPT_VOICE, name), "voice")
+        }
         try Self.check(speech_transcribe(req), "認識")
         guard let result = speech_request_result(req), let t = speech_result_text(result) else { return "" }
         return String(cString: t)
+    }
+
+    /// 声紋ファイルをモデルに加え（加えてあればそのまま）、その声の名前を返す。`queue` 上から呼ぶ。
+    /// 加えられないときは声を追わずに認識する（入力そのものは止めない）
+    private func voiceName(for path: String, model: OpaquePointer) -> String? {
+        let mtime = (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let key = "\(path)#\(mtime)"
+        if let name = addedVoices[key] { return name }
+        let name = "me\(addedVoices.count + 1)"
+        do {
+            try Self.check(speech_voice_add(model, name, path), "声の追加")
+        } catch {
+            DebugLog.log("focus: voice not added: \(error.localizedDescription)")
+            return nil
+        }
+        addedVoices[key] = name
+        DebugLog.log("focus: voice added as \(name)")
+        return name
+    }
+
+    /// 録音から声紋ファイルを作る（フォーカスモードの声の登録）。`samples` は 16 kHz モノラル、0.5〜60 秒。
+    /// 録音は一時ファイルにしか書かず、作り終えたら消す。残すのは声紋（192 個の数）だけ
+    static func makeVoice(_ samples: [Float], modelPath: String, to out: URL) throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("oilvoice-enroll-\(UUID().uuidString)")
+        let wav = tmp.appendingPathExtension("wav")
+        let made = tmp.appendingPathExtension("gguf")
+        defer { try? fm.removeItem(at: wav); try? fm.removeItem(at: made) }
+        try writeWAV(samples, to: wav)
+        var params: OpaquePointer?
+        try check(speech_load_params_new(&params), "load params")
+        defer { speech_load_params_free(params) }
+        _ = speech_load_params_set_device(params, "cpu")
+        try check(speech_voice_make(modelPath, wav.path, made.path, params), "声紋の作成")
+        try fm.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if fm.fileExists(atPath: out.path) { try fm.removeItem(at: out) }
+        try fm.moveItem(at: made, to: out)
+    }
+
+    /// 16 kHz モノラル・16 bit PCM の WAVE に書く
+    private static func writeWAV(_ samples: [Float], to url: URL) throws {
+        var d = Data()
+        func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        let bytes = UInt32(samples.count * 2)
+        d.append(contentsOf: Array("RIFF".utf8)); u32(36 + bytes); d.append(contentsOf: Array("WAVE".utf8))
+        d.append(contentsOf: Array("fmt ".utf8)); u32(16); u16(1); u16(1)
+        u32(UInt32(sampleRate)); u32(UInt32(sampleRate * 2)); u16(2); u16(16)
+        d.append(contentsOf: Array("data".utf8)); u32(bytes)
+        d.reserveCapacity(d.count + samples.count * 2)
+        for v in samples { u16(UInt16(bitPattern: Int16(max(-1, min(1, v)) * 32767))) }
+        try d.write(to: url, options: .atomic)
     }
 
     func transcribe(_ samples: [Float], keywords: String, alpha: Double) throws -> String {

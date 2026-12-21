@@ -92,6 +92,7 @@ private struct GeneralTab: View {
                     PrivacySettings.accessibility.open()
                 }
             }
+            FocusSection()
             Section("入力のしかた") {
                 Picker("入力欄への入れ方", selection: $s.insertMethod) {
                     ForEach(InsertMethod.allCases) { Text($0.label).tag($0) }
@@ -106,6 +107,12 @@ private struct GeneralTab: View {
                     .disabled(!s.autoSendEnabled)
             }
             Section("整形") {
+                Picker("書き方", selection: $s.transcriptMode) {
+                    ForEach(TranscriptMode.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.radioGroup)
+                Text("「言いたかったこと」は、言い直しを除くために文を書き換えることがあります。一語一句そのまま残したいときは「話したとおり」にしてください。次の入力から反映されます。")
+                    .note()
                 Toggle("「えー」「あのー」などのフィラーを取り除く", isOn: $s.removeFillers)
                 Toggle("文末に必ず句点（。）を付ける", isOn: $s.addFinalPeriod)
             }
@@ -172,6 +179,132 @@ private struct GeneralTab: View {
         .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in
             let now = HotkeyMonitor.hasAccessibility
             if now != axTrusted { axTrusted = now; if now { AppDelegate.shared?.startHotkeys() } }
+        }
+    }
+}
+
+// MARK: - フォーカスモード（自分の声だけを聞く）
+
+/// 自分の声を録って声紋を作る
+@MainActor
+final class VoiceEnrollment: ObservableObject {
+    enum State: Equatable { case idle, recording(Double), making, failed(String) }
+    static let seconds = 12.0
+
+    @Published private(set) var state: State = .idle
+    @Published private(set) var level: Float = 0
+    @Published private(set) var registeredAt: Date? = FocusVoice.registeredAt
+    private var task: Task<Void, Never>?
+
+    var isBusy: Bool {
+        switch state { case .recording, .making: return true; default: return false }
+    }
+
+    func start() {
+        guard !isBusy else { return }
+        guard SpeechEngine.shared.isLoaded else { state = .failed("モデルを準備中です。準備ができてからもう一度押してください。"); return }
+        guard !(AppDelegate.shared?.isDictating ?? false) else { state = .failed("音声入力を終えてから登録してください。"); return }
+        task = Task { await run() }
+    }
+
+    func cancel() { task?.cancel() }
+
+    func remove() {
+        FocusVoice.remove()
+        registeredAt = nil
+        state = .idle
+        AppSettings.shared.focusEnabled = false
+        AppSettings.shared.applyRecognitionOptions()
+    }
+
+    private func run() async {
+        guard await AudioRecorder.requestPermission() else {
+            state = .failed("マイクの許可が必要です（システム設定 › プライバシーとセキュリティ › マイク）。"); return
+        }
+        let recorder = AudioRecorder()
+        recorder.feedURL = nil
+        do { try recorder.start() } catch { state = .failed(error.localizedDescription); return }
+        let started = Date()
+        while !Task.isCancelled {
+            let t = Date().timeIntervalSince(started)
+            if t >= Self.seconds { break }
+            state = .recording(t / Self.seconds)
+            level = recorder.level
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        recorder.stop()
+        level = 0
+        if Task.isCancelled { state = .idle; return }
+        let samples = recorder.slice(0)
+        state = .making
+        let modelPath = ModelManager.shared.path(for: AppSettings.shared.modelVariant).path
+        let failure: String? = await Task.detached(priority: .userInitiated) {
+            do {
+                // 話している区間だけをつなぐ（無音や物音を声紋に混ぜない）
+                let sr = SpeechEngine.sampleRate
+                var speech: [Float] = []
+                for (a, b) in try SpeechEngine.shared.detectRegions(samples) {
+                    let from = max(0, Int(a * Double(sr))), to = min(samples.count, Int(b * Double(sr)))
+                    if from < to { speech.append(contentsOf: samples[from..<to]) }
+                }
+                guard speech.count >= sr * 3 else {
+                    return "声がほとんど聞き取れませんでした。マイクに向かって、話し続けながらもう一度登録してください。"
+                }
+                try SpeechEngine.makeVoice(Array(speech.prefix(sr * 60)), modelPath: modelPath, to: FocusVoice.url)
+                return nil
+            } catch {
+                return error.localizedDescription
+            }
+        }.value
+        if let failure { state = .failed(failure); return }
+        DebugLog.log("focus: voice registered")
+        registeredAt = FocusVoice.registeredAt
+        state = .idle
+        AppSettings.shared.focusEnabled = true
+        AppSettings.shared.applyRecognitionOptions()
+    }
+}
+
+private struct FocusSection: View {
+    @ObservedObject var s = AppSettings.shared
+    @StateObject private var enroll = VoiceEnrollment()
+
+    var body: some View {
+        Section("自分の声だけを聞く（フォーカスモード）") {
+            Toggle("登録した自分の声を追い、周りの話し声や雑音を拾いにくくする", isOn: $s.focusEnabled)
+                .disabled(enroll.registeredAt == nil || enroll.isBusy)
+            HStack {
+                if let at = enroll.registeredAt {
+                    Text("声：\(at.formatted(date: .abbreviated, time: .shortened)) に登録")
+                } else {
+                    Text("声：まだ登録していません").foregroundColor(.secondary)
+                }
+                Spacer()
+                if enroll.isBusy {
+                    Button("やめる") { enroll.cancel() }.disabled(enroll.state == .making)
+                } else {
+                    Button(enroll.registeredAt == nil ? "声を登録する…" : "登録し直す…") { enroll.start() }
+                    if enroll.registeredAt != nil { Button("削除") { enroll.remove() } }
+                }
+            }
+            switch enroll.state {
+            case .recording(let p):
+                ProgressView(value: p)
+                HStack {
+                    Image(systemName: "mic.fill").foregroundColor(.red)
+                    ProgressView(value: Double(enroll.level)).frame(width: 80)
+                    Text("いつもの声の大きさで、話し続けてください（今日の予定や、いま見ている画面の説明など何でも）。")
+                        .note()
+                }
+            case .making:
+                HStack { ProgressView().controlSize(.small); Text("声紋を作っています…").note() }
+            case .failed(let m):
+                Text(m).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true)
+            case .idle:
+                EmptyView()
+            }
+            Text("\(Int(VoiceEnrollment.seconds)) 秒ほど話した声から声紋（192 個の数）を作り、この Mac の中にだけ保存します。録音そのものは残しません。登録していない声は拾わなくなるので、自分の言葉が抜けるときは、ふだん使うマイクで登録し直すかオフにしてください。周りの声を完全に除けるわけではありません。")
+                .note()
         }
     }
 }

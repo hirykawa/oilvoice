@@ -55,7 +55,8 @@ final class Evaluator {
         let dict = AppInfo.noDictionaryBoost ? 0 : s.effectiveDictionary.filter(\.boost).count
         let alpha = AppInfo.alphaOverride ?? s.keywordsAlpha
         return "model \(s.modelVariant.rawValue), 辞書 \(dict) 語, alpha \(alpha), guard \(AppInfo.guardKeywords), "
-            + "フィラー除去 \(s.removeFillers), 速さ \(speed)x"
+            + "フィラー除去 \(s.removeFillers), 書き方 \(s.transcriptMode.rawValue), "
+            + "フォーカス \(SpeechEngine.shared.options.voicePath != nil), 速さ \(speed)x"
     }
 
     private func next() {

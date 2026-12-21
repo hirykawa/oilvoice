@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private let hotkeys = HotkeyMonitor()
     private let dictation = DictationController()
+    /// 音声入力の途中か（声の登録とマイクを取り合わないように）
+    var isDictating: Bool { dictation.isActive }
     private var overlay: OverlayPanel!
     private var settingsWindow: NSWindow?
     private var fileWindow: NSWindow?
@@ -112,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     mm.state = .ready; mm.objectWillChange.send()
                     if let dir = AppInfo.evalDirectory { Evaluator(dictation: self.dictation, directory: dir).run() }
                     else if AppInfo.autoStart { self.dictation.start() }
+                    else { self.recommendFocusIfNeeded() }
                 }
             } catch {
                 if AppInfo.evalDirectory != nil {
@@ -193,6 +196,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func copyHistory(_ sender: NSMenuItem) {
         if let t = sender.representedObject as? String { Pasteboard.copy(t) }
+    }
+
+    /// 起動してモデルの準備ができたとき、自分の声を登録していなければフォーカスモードを勧める。
+    /// 「今後表示しない」を選ぶまで、起動のたびに勧める
+    private func recommendFocusIfNeeded() {
+        let d = UserDefaults.standard
+        guard !AppInfo.isTestMode, !FocusVoice.exists, !d.bool(forKey: "focusRecommendDismissed"),
+              HotkeyMonitor.hasAccessibility,   // 許可の案内を出している起動では重ねない
+              !dictation.isActive else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        let a = NSAlert()
+        a.messageText = "自分の声を登録しませんか"
+        a.informativeText = """
+        12 秒ほど話して声を登録すると、フォーカスモードでその声を追って認識し、周りの話し声やテレビの音を拾いにくくなります。
+        登録した声は声紋（192 個の数）にして、この Mac の中にだけ保存します。録音そのものは残しません。
+        あとからでも「設定 › 一般 › 自分の声だけを聞く」で登録できます。
+        """
+        a.addButton(withTitle: "登録する…")
+        a.addButton(withTitle: "あとで")
+        a.addButton(withTitle: "今後表示しない")
+        switch a.runModal() {
+        case .alertFirstButtonReturn:
+            SettingsView.initialTab = 0
+            openSettings()
+        case .alertThirdButtonReturn:
+            d.set(true, forKey: "focusRecommendDismissed")
+        default:
+            break
+        }
     }
 
     @objc func openSettings() {
