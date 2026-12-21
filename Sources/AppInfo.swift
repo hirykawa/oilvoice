@@ -26,6 +26,8 @@ enum AppInfo {
     static let alphaOverride = env["OILVOICE_ALPHA"].flatMap(Double.init)
     /// 語彙ブーストのガード（OILVOICE_GUARD=0 で切る）
     static let guardKeywords = env["OILVOICE_GUARD"] != "0"
+    /// 評価・テストでもフォーカスモードを使う（OILVOICE_FOCUS）。既定では使わない：評価の音声は登録した声と別人なので落とされる
+    static let focusInTest = env["OILVOICE_FOCUS"] != nil
     /// 起動したらすぐ音声入力を始める（OILVOICE_AUTOSTART）
     static let autoStart = env["OILVOICE_AUTOSTART"] != nil
     /// 音声入力を始めてから、この秒数で確定する（OILVOICE_AUTOCONFIRM）

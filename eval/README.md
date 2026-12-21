@@ -20,6 +20,7 @@ make eval ALPHA=3            # 辞書の強さを変える
 make eval GUARD=0            # 語彙ブーストのガードを切る
 make eval NO_DICT=1          # 辞書の語彙ブーストを使わない（認識後の置換は残る）
 make eval SPEED=1            # 実時間で流す（既定は 4 倍。区切り方がわずかに変わることがある）
+make eval FOCUS=1            # フォーカスモードを使う（既定では、声を登録していても使わない。登録した声と別の人の音声は落とされる）
 make eval EVAL_DIR=~/oilvoice-eval   # 別のフォルダを評価する
 ```
 

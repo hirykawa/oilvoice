@@ -103,12 +103,13 @@ dist: release
 	cd dist && shasum -a 256 OilVoice-$(VERSION)-macos-arm64.dmg OilVoice-$(VERSION)-macos-arm64.zip > SHA256SUMS.txt
 	@cat dist/SHA256SUMS.txt
 
-# 精度の評価。設定を変えて比べるときは ALPHA= GUARD=0 NO_DICT=1 SPEED= を付ける
+# 精度の評価。設定を変えて比べるときは ALPHA= GUARD=0 NO_DICT=1 SPEED= FOCUS=1 を付ける
 EVAL_DIR ?= eval/data
 eval: app
 	OILVOICE_EVAL="$(EVAL_DIR)" \
 	  $(if $(ALPHA),OILVOICE_ALPHA=$(ALPHA)) $(if $(GUARD),OILVOICE_GUARD=$(GUARD)) \
 	  $(if $(NO_DICT),OILVOICE_NO_DICT=1) $(if $(SPEED),OILVOICE_FEED_SPEED=$(SPEED)) \
+	  $(if $(FOCUS),OILVOICE_FOCUS=1) \
 	  "$(APP)/Contents/MacOS/$(EXE)"
 
 eval-samples:

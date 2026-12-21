@@ -315,7 +315,8 @@ final class AppSettings: ObservableObject {
     /// 認識のしかた（書き方と、追う声）を認識エンジンに入れる。声を登録し直したときも呼ぶ
     func applyRecognitionOptions() {
         SpeechEngine.shared.options = .init(transcriptMode: transcriptMode.rawValue,
-                                            voicePath: focusEnabled && FocusVoice.exists ? FocusVoice.url.path : nil)
+                                            voicePath: focusEnabled && FocusVoice.exists && (!AppInfo.isTestMode || AppInfo.focusInTest)
+                                                ? FocusVoice.url.path : nil)
     }
 
     /// 実際に使う辞書：有効なライブラリを順に重ね、最後に個別登録の語を重ねる（同じ表記なら個別登録が勝つ）。
