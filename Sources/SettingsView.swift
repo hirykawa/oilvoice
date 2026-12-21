@@ -188,13 +188,28 @@ private struct GeneralTab: View {
 /// 自分の声を録って声紋を作る
 @MainActor
 final class VoiceEnrollment: ObservableObject {
+    /// recording は録り始めてからの秒数
     enum State: Equatable { case idle, recording(Double), making, failed(String) }
-    static let seconds = 12.0
+    /// これより長くは録らない（Haas-ja-v1.5 が受け付ける登録は 60 秒まで）
+    static let maxSeconds = 60.0
+    /// 「読み終えた」を押せるまでの秒数
+    static let minSeconds = 5.0
+    /// 読み上げてもらう文。声紋は話す内容によらないので、むずかしい語を避けて、ふだん音声入力するときの調子で
+    /// 読める短い文にする（朗読の調子より、実際の入力の声に近くなる）。読んで 25 秒ほど
+    static let script = """
+    おはようございます。今日はいい天気ですね。\
+    午前中に資料をまとめて、お昼からは打ち合わせがあります。\
+    終わったら、結果をメールで送っておきます。\
+    来週の水曜日は三時から会議なので、それまでに準備を進めます。\
+    帰りにスーパーで、牛乳とパンと卵を買って帰ろうと思います。\
+    週末は家族と公園に行って、のんびり過ごす予定です。
+    """
 
     @Published private(set) var state: State = .idle
     @Published private(set) var level: Float = 0
     @Published private(set) var registeredAt: Date? = FocusVoice.registeredAt
     private var task: Task<Void, Never>?
+    private var finishRequested = false
 
     var isBusy: Bool {
         switch state { case .recording, .making: return true; default: return false }
@@ -208,6 +223,9 @@ final class VoiceEnrollment: ObservableObject {
     }
 
     func cancel() { task?.cancel() }
+
+    /// 読み終えたので、録音を止めて声紋を作る
+    func finish() { finishRequested = true }
 
     func remove() {
         FocusVoice.remove()
@@ -224,11 +242,12 @@ final class VoiceEnrollment: ObservableObject {
         let recorder = AudioRecorder()
         recorder.feedURL = nil
         do { try recorder.start() } catch { state = .failed(error.localizedDescription); return }
+        finishRequested = false
         let started = Date()
-        while !Task.isCancelled {
+        while !Task.isCancelled, !finishRequested {
             let t = Date().timeIntervalSince(started)
-            if t >= Self.seconds { break }
-            state = .recording(t / Self.seconds)
+            if t >= Self.maxSeconds { break }
+            state = .recording(t)
             level = recorder.level
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
@@ -281,6 +300,11 @@ private struct FocusSection: View {
                 }
                 Spacer()
                 if enroll.isBusy {
+                    if case .recording(let t) = enroll.state {
+                        Button("読み終えた") { enroll.finish() }
+                            .keyboardShortcut(.defaultAction)
+                            .disabled(t < VoiceEnrollment.minSeconds)
+                    }
                     Button("やめる") { enroll.cancel() }.disabled(enroll.state == .making)
                 } else {
                     Button(enroll.registeredAt == nil ? "声を登録する…" : "登録し直す…") { enroll.start() }
@@ -288,14 +312,22 @@ private struct FocusSection: View {
                 }
             }
             switch enroll.state {
-            case .recording(let p):
-                ProgressView(value: p)
+            case .recording(let t):
                 HStack {
                     Image(systemName: "mic.fill").foregroundColor(.red)
                     ProgressView(value: Double(enroll.level)).frame(width: 80)
-                    Text("いつもの声の大きさで、話し続けてください（今日の予定や、いま見ている画面の説明など何でも）。")
+                    Text("ふだん音声入力するときの声の大きさと速さで、次の文を読んでください。読み終えたら「読み終えた」を押します。")
                         .note()
+                    Spacer()
+                    Text("\(Int(t)) 秒").monospacedDigit().foregroundColor(.secondary)
                 }
+                Text(VoiceEnrollment.script)
+                    .font(.system(size: 15))
+                    .lineSpacing(5)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.1)))
             case .making:
                 HStack { ProgressView().controlSize(.small); Text("声紋を作っています…").note() }
             case .failed(let m):
@@ -303,7 +335,7 @@ private struct FocusSection: View {
             case .idle:
                 EmptyView()
             }
-            Text("\(Int(VoiceEnrollment.seconds)) 秒ほど話した声から声紋（192 個の数）を作り、この Mac の中にだけ保存します。録音そのものは残しません。登録していない声は拾わなくなるので、自分の言葉が抜けるときは、ふだん使うマイクで登録し直すかオフにしてください。周りの声を完全に除けるわけではありません。")
+            Text("表示する短い文章（25 秒ほど）を読み上げた声から声紋（192 個の数）を作り、この Mac の中にだけ保存します。録音そのものは残しません。登録していない声は拾わなくなるので、自分の言葉が抜けるときは、ふだん使うマイクで登録し直すかオフにしてください。周りの声を完全に除けるわけではありません。")
                 .note()
         }
     }
