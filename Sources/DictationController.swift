@@ -73,10 +73,16 @@ final class DictationController: ObservableObject {
                 self.elsewhereTarget = app?.processIdentifier == target.pid ? nil : (target.appName ?? "元のアプリ")
             }
         }
+        micOpened = false
         recorder.onFirstBuffer = { [weak self, gen = generation] in
             // 起動音はマイクが実際に開いてから鳴らす（Bluetooth などは開くまでに時間がかかり、その間の声が落ちるため）
             guard let self, gen == self.generation, self.phase == .listening else { return }
-            if self.settings.playSounds { NSSound(named: "Tink")?.play() }
+            self.micOpened = true
+            if self.settings.startSound { NSSound(named: "Tink")?.play() }
+        }
+        recorder.onStartFailed = { [weak self, gen = generation] error in
+            guard let self, gen == self.generation, self.phase == .listening else { return }
+            self.stopForMicFailure("録音を始められません: \(error.localizedDescription)")
         }
         do {
             try recorder.start()
@@ -100,6 +106,28 @@ final class DictationController: ObservableObject {
         }
         timer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer!, forMode: .common)
+        // マイクがいつまでも開かない（macOS がマイクの問い合わせから戻らない）ときは、待ち続けずに知らせて閉じる
+        if recorder.feedURL == nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.micTimeout) { [weak self, gen = generation] in
+                guard let self, gen == self.generation, self.phase == .listening, !self.micOpened else { return }
+                DebugLog.log("recorder: no audio after \(Int(Self.micTimeout)) s")
+                self.stopForMicFailure("マイクが応答しません。ヘッドセットなどをつなぎ直して、もう一度試してください。")
+            }
+        }
+    }
+
+    /// マイクが開くまで待つ秒数（Bluetooth は開くまでに数秒かかることがある）
+    private static let micTimeout: TimeInterval = 8
+    /// 今回の入力でマイクの音が届いたか
+    private var micOpened = false
+
+    /// マイクが使えなかったので、入力をやめて知らせる
+    private func stopForMicFailure(_ message: String) {
+        timer?.invalidate(); timer = nil
+        recorder.stop()
+        engine.queue.async { [self] in transcriber = nil }
+        if settings.errorSound { NSSound(named: "Basso")?.play() }
+        failToStart(message)
     }
 
     /// 始められなかったことをパネルに少し出して、閉じる
@@ -224,7 +252,7 @@ final class DictationController: ObservableObject {
             }
             History.shared.add(text)
         }
-        if settings.playSounds { NSSound(named: send ? "Pop" : "Morse")?.play() }
+        if settings.doneSound { NSSound(named: send ? "Pop" : "Morse")?.play() }
     }
 
     /// 入力が終わった後の知らせを、パネルに少しだけ出す
@@ -232,7 +260,7 @@ final class DictationController: ObservableObject {
         guard phase == .idle else { return }
         phase = .error(message)
         onShow?()
-        if settings.playSounds { NSSound(named: "Basso")?.play() }
+        if settings.errorSound { NSSound(named: "Basso")?.play() }
         let gen = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
             guard let self, gen == self.generation, case .error = self.phase else { return }

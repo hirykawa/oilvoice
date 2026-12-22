@@ -2,7 +2,13 @@ import AVFoundation
 import Foundation
 
 /// マイクの音を 16 kHz モノラル float に変換して溜める。マイクは録音している間だけ開く。
+/// マイクの開け閉めは `micQueue` で行う。macOS はマイクの問い合わせから戻らないことがあり（Bluetooth ヘッドセットの
+/// 状態によって `AVAudioEngine.inputNode` が止まったままになる）、メインスレッドでするとアプリごと固まるため。
 final class AudioRecorder: @unchecked Sendable {
+    /// engine・converter・configObserver・engineRunning は、このキューの上だけで触る
+    private let micQueue = DispatchQueue(label: "oilvoice.mic", qos: .userInitiated)
+    /// マイクを開けなかったとき（メインスレッドで呼ぶ）
+    var onStartFailed: ((Error) -> Void)?
     /// マイクを開くたびに作り直す。使い回すと、マイクが切り替わったあとに前のマイクの形式のまま
     /// installTap して例外で落ちる（48 kHz の外付けマイク → 16 kHz の USB スピーカーフォンなど）。
     private var engine = AVAudioEngine()
@@ -78,8 +84,8 @@ final class AudioRecorder: @unchecked Sendable {
         engineRunning = true
         // 録音中にマイクが切り替わると engine が止まるので、新しいマイクで開き直す
         configObserver = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
-        ) { [weak self] _ in self?.restartEngine() }
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+        ) { [weak self] _ in self?.micQueue.async { self?.restartEngine() } }
         DebugLog.log("recorder: engine started, input \(format.sampleRate) Hz \(format.channelCount) ch, voice processing \(voiceProcessing), device \(AVCaptureDevice.default(for: .audio)?.localizedName ?? "?")")
     }
 
@@ -119,13 +125,17 @@ final class AudioRecorder: @unchecked Sendable {
         // 前回までに覚えた声の大きさから、最初から適切な増幅率で始める
         gain = Self.targetGain
         isRunning = true
-        do {
-            try startEngine()
-        } catch {
-            isRunning = false
-            throw error
-        }
         DebugLog.log("recorder: recording, gain \(Int(gain))")
+        micQueue.async { [weak self] in
+            guard let self, self.isRunning else { return }   // 開く前に止められた
+            do {
+                try self.startEngine()
+            } catch {
+                self.isRunning = false
+                DebugLog.log("recorder: start failed: \(error.localizedDescription)")
+                DispatchQueue.main.async { self.onStartFailed?(error) }
+            }
+        }
     }
 
     func stop() {
@@ -134,7 +144,11 @@ final class AudioRecorder: @unchecked Sendable {
         feedStop = true
         if isFeed { return }
         UserDefaults.standard.set(Self.envelope, forKey: "micEnvelope")
-        stopEngine()
+        micQueue.async { [weak self] in
+            // 閉じる前にまた録音が始まっていたら、開いたままにする
+            guard let self, !self.isRunning else { return }
+            self.stopEngine()
+        }
     }
 
     private var feedStop = false

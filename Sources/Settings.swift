@@ -209,7 +209,12 @@ final class AppSettings: ObservableObject {
     @Published var chatgptReasoning: String
     @Published var aiPrompt: String
     @Published var aiTimeout: Double
-    @Published var playSounds: Bool
+    /// 話し始め（マイクが開いたとき）の「ピコッ」
+    @Published var startSound: Bool
+    /// 入力し終えたときの音
+    @Published var doneSound: Bool
+    /// 入力できなかったときの音
+    @Published var errorSound: Bool
     /// Apple の音声処理（雑音・エコー除去）をマイクにかける
     @Published var voiceProcessing: Bool
     /// AI 整形に、入力欄のカーソルの前の文を参考として渡す
@@ -261,7 +266,11 @@ final class AppSettings: ObservableObject {
         Keychain.set("opencode.go.key", nil)
         aiPrompt = d.string(forKey: "aiPrompt") ?? Self.defaultPrompt
         aiTimeout = d.object(forKey: "aiTimeout") as? Double ?? 12
-        playSounds = d.object(forKey: "playSounds") as? Bool ?? true
+        // 以前は効果音をまとめて 1 つで切り替えていた（playSounds）。それぞれの既定はその値にする
+        let sounds = d.object(forKey: "playSounds") as? Bool ?? true
+        startSound = d.object(forKey: "startSound") as? Bool ?? sounds
+        doneSound = d.object(forKey: "doneSound") as? Bool ?? sounds
+        errorSound = d.object(forKey: "errorSound") as? Bool ?? sounds
         voiceProcessing = d.object(forKey: "voiceProcessing") as? Bool ?? false
         aiSendSurroundingText = d.object(forKey: "aiSendSurroundingText") as? Bool ?? false
         autoCheckUpdates = d.object(forKey: "autoCheckUpdates") as? Bool ?? true
@@ -302,7 +311,9 @@ final class AppSettings: ObservableObject {
         d.set(chatgptReasoning, forKey: "chatgptReasoning")
         d.set(aiPrompt, forKey: "aiPrompt")
         d.set(aiTimeout, forKey: "aiTimeout")
-        d.set(playSounds, forKey: "playSounds")
+        d.set(startSound, forKey: "startSound")
+        d.set(doneSound, forKey: "doneSound")
+        d.set(errorSound, forKey: "errorSound")
         d.set(voiceProcessing, forKey: "voiceProcessing")
         d.set(aiSendSurroundingText, forKey: "aiSendSurroundingText")
         d.set(autoCheckUpdates, forKey: "autoCheckUpdates")

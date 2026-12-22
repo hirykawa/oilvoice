@@ -139,8 +139,13 @@ private struct GeneralTab: View {
                 Text("周りがうるさいときや、スピーカーで音を出しながら話すときに。マイクによっては声がこもって認識が落ちることがあるので、そのときはオフにしてください。次の入力から反映されます。")
                     .note()
             }
+            Section("効果音") {
+                Toggle("話し始めの音（ピコッ）", isOn: $s.startSound)
+                Toggle("入力し終えたときの音", isOn: $s.doneSound)
+                Toggle("入力できなかったときの音", isOn: $s.errorSound)
+                Text("話し始めの音は、マイクが開いて声を拾えるようになった合図です。").note()
+            }
             Section("その他") {
-                Toggle("効果音を鳴らす", isOn: $s.playSounds)
                 Toggle("ログイン時に起動", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, on in
                         do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
@@ -241,12 +246,18 @@ final class VoiceEnrollment: ObservableObject {
         }
         let recorder = AudioRecorder()
         recorder.feedURL = nil
+        var micError: String?
+        var micOpened = false
+        recorder.onStartFailed = { micError = $0.localizedDescription }
+        recorder.onFirstBuffer = { micOpened = true }
         do { try recorder.start() } catch { state = .failed(error.localizedDescription); return }
         finishRequested = false
         let started = Date()
         while !Task.isCancelled, !finishRequested {
             let t = Date().timeIntervalSince(started)
             if t >= Self.maxSeconds { break }
+            if micError == nil, !micOpened, t > 8 { micError = "マイクが応答しません。ヘッドセットなどをつなぎ直して、もう一度試してください。" }
+            if let micError { recorder.stop(); level = 0; state = .failed(micError); return }
             state = .recording(t)
             level = recorder.level
             try? await Task.sleep(nanoseconds: 100_000_000)
