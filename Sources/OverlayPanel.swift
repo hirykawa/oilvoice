@@ -8,6 +8,11 @@ final class OverlayPanel: NSPanel {
     /// 入力欄の下に出したか（下に出したときは上の辺、上に出したときは下の辺を動かさずに伸ばす）
     private var anchorBelow = true
     static let width: CGFloat = 440
+    private static let minHeight: CGFloat = 120
+    private static let maxHeight: CGFloat = 360
+    /// 中身がちょうど収まる高さ（最後に届いた値）
+    private var contentHeight: CGFloat = 0
+    private var fittedHeight: CGFloat { min(max(Self.minHeight, contentHeight), Self.maxHeight) }
 
     init(controller: DictationController) {
         self.controller = controller
@@ -32,7 +37,10 @@ final class OverlayPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     func present() {
-        let size = NSSize(width: Self.width, height: max(120, hosting.fittingSize.height))
+        // fittingSize は前回の文章の高さを返すことがあるので使わない。今の中身で並べ直し、届いた高さを使う
+        hosting.needsLayout = true
+        hosting.layoutSubtreeIfNeeded()
+        let size = NSSize(width: Self.width, height: fittedHeight)
         let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? NSScreen.main!
         var origin: NSPoint
         // アプリによってはでたらめな座標を返すので、どこかの画面に入っているときだけ使う
@@ -54,6 +62,7 @@ final class OverlayPanel: NSPanel {
         setFrame(NSRect(origin: origin, size: size), display: true)
         alphaValue = 0
         orderFrontRegardless()
+        fitHeight()   // 表示するまでの間に高さが届いていたら、ここで合わせる
         DebugLog.log("overlay: frame \(frame) visible \(isVisible) caret \(String(describing: TextInserter.caretRect())) screens \(NSScreen.screens.map { $0.frame })")
         NSAnimationContext.runAnimationGroup { $0.duration = 0.12; animator().alphaValue = 1 }
     }
@@ -67,8 +76,13 @@ final class OverlayPanel: NSPanel {
     /// 文字が増えたら高さを伸ばす（カーソル側の辺は動かさない）。
     /// 出したときの位置ではなく今の位置から伸ばすので、話している途中にマウスで動かしても引き戻さない
     private func resize(_ height: CGFloat) {
+        contentHeight = height   // 表示前に届いた高さも、開くときに使うので覚えておく
+        fitHeight()
+    }
+
+    private func fitHeight() {
         guard isVisible else { return }
-        let h = min(max(120, height), 360)
+        let h = fittedHeight
         guard abs(frame.height - h) > 1 else { return }
         DebugLog.log("overlay: resize \(h)")
         var f = frame

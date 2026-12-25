@@ -78,7 +78,7 @@ final class DictationController: ObservableObject {
             // 起動音はマイクが実際に開いてから鳴らす（Bluetooth などは開くまでに時間がかかり、その間の声が落ちるため）
             guard let self, gen == self.generation, self.phase == .listening else { return }
             self.micOpened = true
-            if self.settings.startSound { NSSound(named: "Tink")?.play() }
+            self.settings.startSound.play(volume: self.settings.startSoundVolume)
         }
         recorder.onStartFailed = { [weak self, gen = generation] error in
             guard let self, gen == self.generation, self.phase == .listening else { return }

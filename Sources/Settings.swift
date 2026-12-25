@@ -209,8 +209,10 @@ final class AppSettings: ObservableObject {
     @Published var chatgptReasoning: String
     @Published var aiPrompt: String
     @Published var aiTimeout: Double
-    /// 話し始め（マイクが開いたとき）の「ピコッ」
-    @Published var startSound: Bool
+    /// 話し始め（マイクが開いたとき）に鳴らす音
+    @Published var startSound: StartSound
+    /// 話し始めの音の大きさ（0.1〜1）
+    @Published var startSoundVolume: Double
     /// 入力し終えたときの音
     @Published var doneSound: Bool
     /// 入力できなかったときの音
@@ -268,7 +270,13 @@ final class AppSettings: ObservableObject {
         aiTimeout = d.object(forKey: "aiTimeout") as? Double ?? 12
         // 以前は効果音をまとめて 1 つで切り替えていた（playSounds）。それぞれの既定はその値にする
         let sounds = d.object(forKey: "playSounds") as? Bool ?? true
-        startSound = d.object(forKey: "startSound") as? Bool ?? sounds
+        // 0.9.1 では話し始めの音をオン・オフだけで切り替えていた（startSound が Bool）。オンならこれまでの音にする
+        if let kind = d.string(forKey: "startSoundKind").flatMap(StartSound.init(rawValue:)) {
+            startSound = kind
+        } else {
+            startSound = (d.object(forKey: "startSound") as? Bool ?? sounds) ? .tink : .off
+        }
+        startSoundVolume = d.object(forKey: "startSoundVolume") as? Double ?? 1.0
         doneSound = d.object(forKey: "doneSound") as? Bool ?? sounds
         errorSound = d.object(forKey: "errorSound") as? Bool ?? sounds
         voiceProcessing = d.object(forKey: "voiceProcessing") as? Bool ?? false
@@ -311,7 +319,8 @@ final class AppSettings: ObservableObject {
         d.set(chatgptReasoning, forKey: "chatgptReasoning")
         d.set(aiPrompt, forKey: "aiPrompt")
         d.set(aiTimeout, forKey: "aiTimeout")
-        d.set(startSound, forKey: "startSound")
+        d.set(startSound.rawValue, forKey: "startSoundKind")
+        d.set(startSoundVolume, forKey: "startSoundVolume")
         d.set(doneSound, forKey: "doneSound")
         d.set(errorSound, forKey: "errorSound")
         d.set(voiceProcessing, forKey: "voiceProcessing")

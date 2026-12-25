@@ -140,10 +140,30 @@ private struct GeneralTab: View {
                     .note()
             }
             Section("効果音") {
-                Toggle("話し始めの音（ピコッ）", isOn: $s.startSound)
+                HStack {
+                    // 選んだらその音を鳴らす。「▶」でもう一度聴ける
+                    Picker("話し始めの音", selection: $s.startSound) {
+                        ForEach(StartSound.allCases) { Text($0.label).tag($0) }
+                    }
+                    .onChange(of: s.startSound) { _, sound in sound.play(volume: s.startSoundVolume) }
+                    Button { s.startSound.play(volume: s.startSoundVolume) } label: {
+                        Image(systemName: "play.circle.fill").font(.system(size: 16))
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(s.startSound == .off)
+                    .help("鳴らしてみる")
+                }
+                if s.startSound != .off {
+                    HStack {
+                        Text("音量")
+                        Slider(value: $s.startSoundVolume, in: 0.1...1) { editing in
+                            if !editing { s.startSound.play(volume: s.startSoundVolume) }
+                        }
+                    }
+                }
                 Toggle("入力し終えたときの音", isOn: $s.doneSound)
                 Toggle("入力できなかったときの音", isOn: $s.errorSound)
-                Text("話し始めの音は、マイクが開いて声を拾えるようになった合図です。").note()
+                Text("話し始めの音は、マイクが開いて声を拾えるようになった合図です。選ぶとその音が鳴り、「▶」でもう一度聴けます。").note()
             }
             Section("その他") {
                 Toggle("ログイン時に起動", isOn: $launchAtLogin)
