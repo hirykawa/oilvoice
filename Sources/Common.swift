@@ -1,5 +1,8 @@
-import AppKit
 import CryptoKit
+import Foundation
+#if os(macOS)
+import AppKit
+#endif
 
 /// アプリの中で投げるエラー（そのまま画面やログに出せる文）
 struct AppError: LocalizedError {
@@ -8,6 +11,7 @@ struct AppError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+#if os(macOS)
 /// クリップボード
 enum Pasteboard {
     static func copy(_ text: String) {
@@ -41,6 +45,7 @@ enum KeyCode {
     /// F1〜F15
     static let functionKeys: Set<UInt16> = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113]
 }
+#endif
 
 /// ファイルの SHA-256（16 進の小文字）。大きなファイルも少しずつ読む
 func sha256Hex(of url: URL) throws -> String {

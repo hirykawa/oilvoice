@@ -41,8 +41,9 @@ final class SpeechEngine {
         }
     }
 
-    /// モデルを読み込む（既に同じものを読んでいれば何もしない）。GPU（Metal）を使い、起動時にウォームアップする。
-    func load(asrPath: String, vadPath: String) throws {
+    /// モデルを読み込む（既に同じものを読んでいれば何もしない）。既定では GPU（Metal）を使い、起動時にウォームアップする。
+    /// `cpuThreads` を渡すと CPU で動かす（iOS はバックグラウンドで GPU を使えないため）
+    func load(asrPath: String, vadPath: String, cpuThreads: Int32? = nil) throws {
         try queue.sync {
             if loadedPath == asrPath, asr != nil, vad != nil { return }
             setLoaded(false)
@@ -53,6 +54,10 @@ final class SpeechEngine {
             try Self.check(speech_load_params_new(&params), "load params")
             defer { speech_load_params_free(params) }
             _ = speech_load_params_set_warmup(params, 1)
+            if let cpuThreads {
+                _ = speech_load_params_set_device(params, "cpu")
+                _ = speech_load_params_set_threads(params, cpuThreads)
+            }
 
             var a: OpaquePointer?
             try Self.check(speech_model_load(asrPath, params, &a), "音声認識モデルの読み込み")

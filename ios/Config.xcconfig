@@ -1,0 +1,6 @@
+// 署名とバンドル ID。自分の環境の値は Local.xcconfig（git に入らない）に書くと、こちらより優先される
+OILVOICE_BUNDLE_ID = io.github.hirykawa.oilvoice.ios
+OILVOICE_APP_GROUP = group.$(OILVOICE_BUNDLE_ID)
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"

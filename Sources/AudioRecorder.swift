@@ -116,14 +116,13 @@ final class AudioRecorder: @unchecked Sendable {
         // テスト用：feedURL があれば、マイクの代わりにそのファイルを流す
         if let feed = feedURL {
             // 実際のマイクで覚えた声の大きさに左右されないように、毎回同じ状態から始める
-            Self.envelope = Self.initialEnvelope
-            gain = Self.targetGain
+            autoGain = AutoGain(envelope: AutoGain.initialEnvelope)
             isRunning = true
             startFeed(feed)
             return
         }
         // 前回までに覚えた声の大きさから、最初から適切な増幅率で始める
-        gain = Self.targetGain
+        autoGain.begin()
         isRunning = true
         DebugLog.log("recorder: recording, gain \(Int(gain))")
         micQueue.async { [weak self] in
@@ -143,7 +142,7 @@ final class AudioRecorder: @unchecked Sendable {
         isRunning = false
         feedStop = true
         if isFeed { return }
-        UserDefaults.standard.set(Self.envelope, forKey: "micEnvelope")
+        autoGain.save()
         micQueue.async { [weak self] in
             // 閉じる前にまた録音が始まっていたら、開いたままにする
             guard let self, !self.isRunning else { return }
@@ -204,7 +203,7 @@ final class AudioRecorder: @unchecked Sendable {
     /// 届いた音を増幅し、音量を測って溜める（マイクとファイルで共通）
     private func ingest(_ p: UnsafeMutableBufferPointer<Float>) {
         guard p.count > 0 else { return }
-        applyGain(p)
+        autoGain.apply(p)
         var sum: Float = 0
         for v in p { sum += v * v }
         let rms = (sum / Float(p.count)).squareRoot()
@@ -215,40 +214,11 @@ final class AudioRecorder: @unchecked Sendable {
         lock.unlock()
     }
 
-    // MARK: - 自動ゲイン
-    // Bluetooth ヘッドセットなどは音がとても小さく（-60 dB 前後）、そのままだと VAD が反応しない。
-    // 直近の最大振幅を追い、話し声のピークが 0.3 前後になるように増幅する。
+    // MARK: - 自動ゲイン（AutoGain）
 
-    /// 直近の最大振幅（ゆっくり下がる）。次の録音・次の起動にも引き継ぐ。
-    private static let initialEnvelope: Float = 0.01
-    private static var envelope: Float = {
-        let v = UserDefaults.standard.float(forKey: "micEnvelope")
-        return v > 0 ? min(v, 0.1) : initialEnvelope
-    }()
-    private static var targetGain: Float { min(80, max(1, 0.3 / envelope)) }
-    private(set) var gain: Float = 1
-
-    private func applyGain(_ p: UnsafeMutableBufferPointer<Float>) {
-        var m: Float = 0
-        for v in p { m = max(m, abs(v)) }
-        // 上がるときは即座に、下がるときはゆっくり（1 バッファ 64 ms で 6% ずつ）
-        Self.envelope = max(m, Self.envelope * 0.94, 0.0005)
-        let target = Self.targetGain
-        // 下げるときは速く（音割れ防止）、上げるときはなめらかに
-        gain += (target - gain) * (target < gain ? 0.5 : 0.2)
-        let g = gain
-        for i in p.indices { p[i] = Self.softLimit(p[i] * g) }
-    }
-
-    /// 0.6 までは素通しし、その先は tanh でなめらかに ±1 に収める。
-    /// 増幅しすぎた声を ±1 で切り捨てると波形の頭が潰れて子音が濁り、認識が崩れるため。
-    static func softLimit(_ x: Float) -> Float {
-        let t: Float = 0.6
-        let a = abs(x)
-        guard a > t else { return x }
-        let y = t + (1 - t) * tanh((a - t) / (1 - t))
-        return x < 0 ? -y : y
-    }
+    /// 声の大きさは、次の録音・次の起動にも引き継ぐ
+    private var autoGain = AutoGain()
+    var gain: Float { autoGain.gain }
 
     var count: Int { lock.lock(); defer { lock.unlock() }; return samples.count }
 

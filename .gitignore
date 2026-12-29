@@ -5,3 +5,6 @@ vendor/speech.cpp/build/
 dist/
 
 eval/data/
+
+ios/Local.xcconfig
+xcuserdata/

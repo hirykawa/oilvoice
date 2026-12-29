@@ -8,6 +8,8 @@
 #   make eval       精度を測る（eval/data/ の音声を認識して CER を出す。eval/README.md）
 #   make eval-samples  評価用の読み上げ音声を eval/data/ に作る
 #   make stats      版ごとのダウンロード数を出す（GitHub Releases。gh が必要）
+#   make ios        iPhone 版のライブラリと Xcode プロジェクトを用意する（ios/README.md）
+#   make ios-test   iPhone 版をシミュレータで通しで試す
 #   make clean      アプリのビルド成果物を消す（speech.cpp のビルドは残す）
 
 # 開発版はバンドル ID と名前を変え、設定・キーチェーン・ログ・許可を製品版と分ける
@@ -28,7 +30,7 @@ MIN_MACOS   := 14.0
 SOURCES     := $(wildcard Sources/*.swift)
 SPEECH_LIB  := $(SPEECH_BLD)/libspeech-static.a
 
-.PHONY: all speech app run release install dist clean distclean eval eval-samples stats
+.PHONY: all speech app run release install dist clean distclean eval eval-samples stats ios ios-speech ios-project ios-test
 
 all: app
 
@@ -129,6 +131,19 @@ stats:
 	  | awk -F'\t' 'BEGIN { printf "%-10s %-12s %10s %16s\n", "版", "公開日", "dmg(新規)", "zip(アップデート)" } \
 	      { printf "%-10s %-12s %8d %14d\n", $$1, $$2, $$3, $$4; d += $$3; z += $$4 } \
 	      END { printf "%-10s %-12s %8d %14d\n", "合計", "", d, z }'
+
+# iPhone 版。ios-project は、ios/ にファイルを足したときと版を上げたときに実行する（gem install xcodeproj が必要）
+ios: ios-speech ios-project
+
+ios-speech:
+	ios/build-speech.sh iphoneos
+	ios/build-speech.sh iphonesimulator
+
+ios-project:
+	ruby ios/project.rb
+
+ios-test: ios
+	ios/test.sh
 
 clean:
 	rm -rf $(BUILD)
