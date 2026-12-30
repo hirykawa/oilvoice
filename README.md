@@ -23,19 +23,11 @@ Apple シリコン（M1 以降）の Mac、macOS 14 以降で動きます。開�
 2. `OilVoice` を `Applications` フォルダにドラッグする
 3. アプリケーションフォルダの OilVoice を開く
 
-### 初回だけ：「開けません」と出たとき
+### 初めて開くとき
 
-OilVoice は Apple の開発者署名・公証をしていないため、初めて開くと
-「“OilVoice”は開いていません」「Apple は検証できません」と表示されます。次のどちらかで開けます。
+0.9.3 から、配布用のアプリは Developer ID で署名し、Apple の公証チケットを添付します。利用者の開発者登録や Mac の事前登録は不要です。ダウンロードしたアプリを開くか確認されたら、入手元を確認して「開く」を選びます。
 
-- **システム設定から**：表示を閉じてから「システム設定 › プライバシーとセキュリティ」を開き、
-  下のほうにある「“OilVoice”は使用をブロックされました」の **「このまま開く」** を押す（パスワードを求められます）
-- **ターミナルから**：
-  ```sh
-  xattr -dr com.apple.quarantine /Applications/OilVoice.app
-  ```
-
-一度開けば、次からは普通に起動できます。
+0.9.2 以前の未公証版では「Apple は検証できません」と表示されることがあります。公証済みの版が公開されていれば、その DMG を使ってください。公証済みの版で検証エラーが出たときは、保護を解除せずに配布元とファイルを確認してください。
 
 ### 起動したら
 
@@ -45,8 +37,8 @@ OilVoice は Apple の開発者署名・公証をしていないため、初め�
 3. **モデルのダウンロードを待つ**（約 0.38 GB、初回だけ）。メニューバーの波形アイコンに「準備完了」と出れば使えます
 4. 入力欄で **Space を 2 回** → 話す → **Return** で入力
 
-新しい版が出ると、アプリが知らせます（1 日 1 回 GitHub のリリースを確認）。「今すぐ更新」を押すと、ダウンロードして入れ替え、起動し直します。メニューバーの「アップデートを確認…」からも確かめられます。設定・辞書・モデル・許可はそのまま引き継がれます。
-ダウンロードしたものは、SHA-256 とアプリの署名（バンドル ID）を確かめてから入れ替えます。自動の確認は「設定 › 一般 › アップデート」で止められます。
+新しい版が出ると、アプリが知らせます（1 日 1 回 GitHub のリリースを確認）。「今すぐ更新」を押すと、ダウンロードして入れ替え、起動し直します。メニューバーの「アップデートを確認…」からも確かめられます。設定・辞書・モデルは引き継がれます。旧版から署名が変わる際は、マイクやアクセシビリティの許可を再度求められる場合があります。
+0.9.3 以降の更新機能は、SHA-256、バンドル ID、版番号、同じチームの Developer ID 署名と Apple の公証を確認してから入れ替えます。自動の確認は「設定 › 一般 › アップデート」で止められます。
 
 ### 匿名の利用状況
 
@@ -175,7 +167,18 @@ defaults delete io.github.hirykawa.oilvoice               # 設定（開発版�
 動作の詳細は `~/Library/Logs/OilVoice.log` に出ます（`tail -f ~/Library/Logs/OilVoice.log` で見ながら試せます）。
 
 > 署名は ad-hoc ですが、指定要件をバンドル ID（`io.github.hirykawa.oilvoice`）にしているので、ビルドし直してもアクセシビリティの許可は残ります。
-> 開発者証明書があれば `CODESIGN_IDENTITY="Developer ID Application: ..." make release` で署名できます。
+> ローカル版の `make release` は公証を行いません。一般配布には [リリースを作る](#リリースを作る) の手順を使います。チーム署名のないビルドから製品版に切り替える場合は DMG を使ってください。
+
+### iCloud 辞書同期に対応した Mac 版
+
+iCloud Documents を使うには、[iPhone 版の署名設定](ios/README.md#自分の-iphone-に入れる)と同じチーム・コンテナを使います。Xcode に Mac を開発用端末として登録し、`ios/Local.xcconfig` に `DEVELOPMENT_TEAM` を設定してから、次のコマンドを実行します（`gem install xcodeproj` が必要）。
+
+```sh
+make mac-cloud             # build/cloud/dev/Build/Products/Release/OilVoice Dev.app
+make mac-cloud RELEASE=1   # build/cloud/prod/Build/Products/Release/OilVoice.app
+```
+
+この手順は開発用 Mac での利用向けです。通常の `make` や `make install` で作るアドホック署名のアプリでは、iCloud 同期を利用できません。製品版と iPhone 版は初期状態で自動同期します。開発版は初期状態ではオフで、オンにすると同じ辞書に反映されます。
 
 ### 開発版と製品版
 
@@ -192,12 +195,18 @@ defaults delete io.github.hirykawa.oilvoice               # 設定（開発版�
 
 モデル（`~/Library/Application Support/OilVoice/Models/`）は共通なので、ダウンロードは 1 回で済みます。
 両方を同時に動かすときは、開発版のショートカットを製品版と別のキーにしてください（同じだと両方が反応します）。
-製品版の設定を開発版にコピーするには `defaults export io.github.hirykawa.oilvoice - | defaults import io.github.hirykawa.oilvoice.dev -` を実行します。
+製品版の設定を開発版に丸ごとコピーすると、同期スイッチと辞書の端末識別子も複製されます。各アプリで個別に設定してください。
 
 ### リリースを作る
 
-`Resources/Info.plist` の `CFBundleShortVersionString` を上げてから `make dist` を実行すると、`dist/` に DMG・ZIP・`SHA256SUMS.txt` ができます。
-この 3 つを GitHub のリリースに載せてください（アプリの自動アップデートは ZIP と `SHA256SUMS.txt` を使います）。
+Mac 版は [Developer ID](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) で署名し、Xcode から Apple に公証を申請します。Xcode で署名チームにサインインし、上記の iCloud 設定と Developer ID Application の署名権限を確認してください。Xcode のクラウド管理証明書も使えます。
+
+1. `Resources/Info.plist` の版番号を更新します。iPhone 版も同じ番号を使うため、`make ios-project` で反映します。
+2. `make dist` を実行します。Xcode が製品版をアーカイブし、Developer ID で署名して Apple に提出します。GitHub への公開やインストールは行いません。
+3. 公証が終わると、チケット付きのアプリを DMG と ZIP に収めます。マウント・展開後の署名、公証、Gatekeeper、全端末向けプロファイルと iCloud 権限を確認し、`dist/<版>/` に DMG・ZIP・`SHA256SUMS.txt` をまとめます。署名・公証の対象は中のアプリです。
+4. 公開時には 3 ファイルを同じ版の GitHub リリースに載せます。自動更新には ZIP と `SHA256SUMS.txt` が必要です。
+
+公証待ちで中断した場合は、表示された `python3 mac/distribute.py --resume <作業ディレクトリ>` で再開できます。既存の配布物は上書きしません。署名用の鍵やプロファイル、Xcode の提出ログ、アーカイブは公開しないでください。
 
 ### 開発用：マイクなしで試す
 
@@ -221,7 +230,7 @@ tail -f ~/Library/Logs/OilVoice-Dev.log
 
 - **ショートカット**：「同じキーを2回」（既定は Space。右⌘・fn なども可。⌘⌥⌃⇧ は左右を区別しない設定もできる）か「キーの組み合わせ」（⌥Space など）
 - **辞書**：表記と読み。Haas の `keywords` に渡し、認識後にも読み→表記の置換をかけます（語の切れ目に当たるときだけ。2 文字以下のひらがなの読みは置換しません）
-  - iPhone と同期するには、Mac の「設定 › 辞書 › 個別に登録」と iPhone の「辞書」で「iCloud Drive で辞書を同期」を押し、同じ専用フォルダを選びます。[同期する内容と停止方法](ios/README.md#mac-と辞書を同期する)
+  - iCloud 対応版では、Mac の「設定 › 辞書 › 個別に登録」と iPhone の「辞書」の「iCloudで辞書を同期」で切り替えます。専用の保存先は自動で作成されます。[同期する内容と停止方法](ios/README.md#mac-と辞書を同期する)
   - 語を一つずつ登録する「個別に登録」と、辞書の JSON ファイルを参照する「ライブラリ」があります。ライブラリは中身を取り込まず、音声入力のたびにファイルを読むので、ファイルを編集すれば次の入力から効きます。ファイルは複数登録でき、同じ表記の語は下のファイル、さらに個別に登録した語が優先されます
   - JSON は `[{"written": "GitHub", "readings": "ギットハブ", "boost": true}]` の形（`readings`・`boost` は省略可）
 - **一般 › 画面の文字を手がかりにする**：オン・オフと、足す語の上限（既定 100 語、10〜200 語）

@@ -2,6 +2,9 @@ import Combine
 import CryptoKit
 import Foundation
 import SwiftUI
+#if os(macOS)
+import Security
+#endif
 
 /// 辞書の JSON 入出力と同じく、表記単位で同期する。端末内の行 ID・ライブラリのパスは送らない。
 struct DictionarySnapshot: Codable, Equatable {
@@ -85,16 +88,15 @@ struct DictionarySnapshot: Codable, Equatable {
 /// 端末ごとに別ファイルに書く。両方がオフラインで編集しても iCloud Drive 上で上書きし合わない。
 struct DictionaryFolder: Codable, Equatable {
     let writer: UUID
-    var bookmark: Data
-    var name: String
     var snapshot: DictionarySnapshot?
+    var identity: Data?
 
-    init(_ url: URL) throws {
-        writer = UUID()
-        name = url.lastPathComponent
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        bookmark = try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
+    init() { writer = UUID() }
+
+    // 旧版のブックマークやフォルダ名は参照せず、端末の変更履歴を引き継ぐ。
+    static func restore(current: Data?, legacy: Data?) throws -> Self {
+        guard let data = current ?? legacy else { return Self() }
+        return try JSONDecoder().decode(Self.self, from: data)
     }
 
     mutating func stage(_ entries: [DictionaryEntry]) throws {
@@ -103,21 +105,22 @@ struct DictionaryFolder: Codable, Equatable {
         snapshot = merged
     }
 
-    mutating func exchange() throws {
+    mutating func exchange(in url: URL, beforeWrite: () throws -> Void = {}) throws {
         guard var merged = snapshot else { return }
-        var stale = false
-        let url = try URL(resolvingBookmarkData: bookmark, options: .withoutUI, relativeTo: nil, bookmarkDataIsStale: &stale)
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        if stale {
-            bookmark = try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
-        }
-        name = url.lastPathComponent
         let prefix = "OilVoice-Dictionary-"
         let filename = prefix + writer.uuidString + ".json"
         let files = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isSymbolicLinkKey])
         var previous: DictionarySnapshot?
-        for file in files where file.lastPathComponent.hasPrefix(prefix) && file.pathExtension == "json" {
+        for item in files {
+            // 未取得の iCloud ファイルは .<元の名前>.icloud として列挙される場合もある。
+            let name = item.lastPathComponent
+            if name.hasPrefix("." + prefix), name.hasSuffix(".json.icloud") {
+                let original = String(name.dropFirst().dropLast(".icloud".count))
+                try FileManager.default.startDownloadingUbiquitousItem(at: url.appendingPathComponent(original))
+                throw AppError("iCloud から辞書を取得中です。自動で再試行します")
+            }
+            guard name.hasPrefix(prefix), item.pathExtension == "json" else { continue }
+            let file = item
             let attrs = try file.resourceValues(forKeys: [.isSymbolicLinkKey, .ubiquitousItemDownloadingStatusKey])
             guard attrs.isSymbolicLink != true else { throw AppError("同期用ファイルがリンクになっています") }
             if attrs.ubiquitousItemDownloadingStatus == .notDownloaded {
@@ -134,7 +137,10 @@ struct DictionaryFolder: Codable, Equatable {
             var result: Result<Void, Error>?
             NSFileCoordinator().coordinate(writingItemAt: url.appendingPathComponent(filename), options: .forReplacing,
                                            error: &error) { target in
-                result = Result { try data.write(to: target, options: .atomic) }
+                result = Result {
+                    try beforeWrite()
+                    try data.write(to: target, options: .atomic)
+                }
             }
             if let error { throw error }
             guard let result else { throw AppError("同期用の辞書を書き込めません") }
@@ -155,79 +161,181 @@ struct DictionaryFolder: Codable, Equatable {
     }
 }
 
-/// ファイルのダウンロード・読み書きはメインスレッドを止めない。辞書の反映だけをメインで行う。
+/// Apple Account が変わったら、元のアカウントの辞書を自動で送らない。
+struct DictionaryCloud {
+    static let containerID = "iCloud.io.github.hirykawa.oilvoice"
+
+    static func initiallyEnabled(saved: Bool?, bundleID: String?) -> Bool {
+        saved ?? (bundleID == "io.github.hirykawa.oilvoice" || bundleID == "io.github.hirykawa.oilvoice.ios")
+    }
+
+    static let supported: Bool = {
+        #if os(macOS)
+        guard let task = SecTaskCreateFromSelf(nil),
+              let containers = SecTaskCopyValueForEntitlement(task, "com.apple.developer.ubiquity-container-identifiers" as CFString, nil) as? [String]
+        else { return false }
+        return containers.contains(containerID)
+        #else
+        return true
+        #endif
+    }()
+
+    static func documents(in container: URL) throws -> URL {
+        let directory = container.appendingPathComponent("Documents", isDirectory: true)
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        guard try directory.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+            throw AppError("辞書の保存先を確認できません")
+        }
+        return directory
+    }
+
+    static func archive(_ token: NSObjectProtocol) throws -> Data {
+        // ubiquityIdentityToken が保証するのは NSCoding。非対応の型に NSSecureCoding を要求しない。
+        try NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: false)
+    }
+
+    static func sameAccount(_ data: Data, _ token: NSObjectProtocol) -> Bool {
+        // 安全に復元できない型の場合は、保存済みデータを展開せず照合する。
+        guard token is NSSecureCoding else { return (try? archive(token)) == data }
+        let types: [AnyClass] = [type(of: token as AnyObject), NSString.self, NSData.self, NSUUID.self]
+        guard let saved = try? NSKeyedUnarchiver.unarchivedObject(ofClasses: types, from: data) else { return false }
+        return token.isEqual(saved)
+    }
+
+    static func checkAccount(_ identity: Data) throws {
+        try Task.checkCancellation()
+        guard let token = FileManager.default.ubiquityIdentityToken, sameAccount(identity, token) else {
+            throw AppError("iCloud のアカウントを確認してください")
+        }
+    }
+
+    static func sync(_ local: DictionaryFolder, identity: Data) throws -> DictionaryFolder {
+        try checkAccount(identity)
+        guard let container = FileManager.default.url(forUbiquityContainerIdentifier: containerID) else {
+            throw AppError("iCloud Drive の OilVoice を開けません。iCloud の設定を確認してください")
+        }
+        try checkAccount(identity)
+        let directory = try documents(in: container)
+        var updated = local
+        try updated.exchange(in: directory) { try checkAccount(identity) }
+        return updated
+    }
+}
+
+/// ファイルの読み書きはバックグラウンドで行い、辞書の反映だけをメインで行う。
 @MainActor
 final class DictionarySync: ObservableObject {
     static let shared = DictionarySync()
-    private let key = "dictionarySyncFolder"
-    @Published private(set) var folder: DictionaryFolder?
+    private let key = "dictionaryCloudState"
+    private let enabledKey = "dictionaryCloudEnabled"
+    @Published private(set) var enabled: Bool
     @Published private(set) var busy = false
     @Published private(set) var message = ""
     private var timer: Timer?
-    private var edits: AnyCancellable?
+    private var observations = Set<AnyCancellable>()
     private var again = false
+    private var operation: Task<DictionaryFolder, Error>?
+    private var generation = 0
     private let defaults = UserDefaults.standard
     private let settings = AppSettings.shared
 
     private init() {
-        if let data = defaults.data(forKey: key) {
-            folder = try? JSONDecoder().decode(DictionaryFolder.self, from: data)
-            if folder == nil { message = "同期フォルダを選び直してください" }
-        }
-        edits = settings.$dictionary.dropFirst()
+        enabled = DictionaryCloud.supported && DictionaryCloud.initiallyEnabled(
+            saved: defaults.object(forKey: enabledKey) as? Bool, bundleID: Bundle.main.bundleIdentifier)
+        settings.$dictionary.dropFirst()
             .debounce(for: .milliseconds(700), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.refresh() }
+            .store(in: &observations)
+        NotificationCenter.default.publisher(for: .NSUbiquityIdentityDidChange)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.stop()
+                self?.refresh()
+            }
+            .store(in: &observations)
     }
 
-    func connect(_ url: URL) {
-        do {
-            folder = try DictionaryFolder(url)
-            refresh()
-        } catch { message = "フォルダを開けません。選び直してください" }
-    }
-
-    func disconnect() {
+    private func stop() {
+        generation += 1
+        operation?.cancel()
+        operation = nil
+        busy = false
+        again = false
         timer?.invalidate()
         timer = nil
-        folder = nil
-        defaults.removeObject(forKey: key)
+    }
+
+    func setEnabled(_ value: Bool) {
+        stop()
+        enabled = value
+        defaults.set(value, forKey: enabledKey)
         message = ""
+        if value {
+            // アカウント変更後に明示的に再開したときは、端末に残る語から初回統合する。
+            if let token = FileManager.default.ubiquityIdentityToken, let data = defaults.data(forKey: key),
+               let owner = (try? JSONDecoder().decode(DictionaryFolder.self, from: data))?.identity,
+               !DictionaryCloud.sameAccount(owner, token) {
+                defaults.removeObject(forKey: key)
+            }
+            refresh()
+        }
     }
 
     func refresh() {
-        guard var local = folder else { return }
+        guard enabled, DictionaryCloud.supported else { return }
         if busy { again = true; return }
         if timer == nil {
             timer = Timer.scheduledTimer(withTimeInterval: 45, repeats: true) { _ in
                 Task { @MainActor in DictionarySync.shared.refresh() }
             }
         }
-        let entries = settings.dictionary
-        // 端末上の辞書が読めなかった場合に、空の初期値を全削除として送らない。
-        if entries.isEmpty, let data = defaults.data(forKey: "dictionary"),
-           (try? JSONDecoder().decode([DictionaryEntry].self, from: data)) == nil {
-            message = "この端末の辞書を読み込めないため同期を保留しました"
+        guard let token = FileManager.default.ubiquityIdentityToken else {
+            message = "iCloud Drive が利用できません。端末の辞書はそのまま使えます。"
             return
         }
+        let entries = settings.dictionary
+        if entries.isEmpty, let data = defaults.data(forKey: "dictionary"),
+           (try? JSONDecoder().decode([DictionaryEntry].self, from: data)) == nil {
+            message = "端末の辞書を読み込めないため同期を保留しました"
+            return
+        }
+
+        let staged: DictionaryFolder
+        let identity: Data
         do {
+            let saved = defaults.data(forKey: key)
+            let previousState = try DictionaryFolder.restore(current: saved, legacy: defaults.data(forKey: "dictionarySyncFolder"))
+            var local = previousState
+            if let previous = local.identity, !DictionaryCloud.sameAccount(previous, token) {
+                setEnabled(false)
+                message = "Apple Account が変わったため同期を停止しました。オンにすると、この端末の辞書を新しいアカウントと統合します。"
+                return
+            }
+            identity = try local.identity ?? DictionaryCloud.archive(token)
+            local.identity = identity
             try local.stage(entries)
-            try save(local)
-        } catch { message = error.localizedDescription; return }
+            if saved == nil || local != previousState { try save(local) }
+            staged = local
+        } catch {
+            message = (error as? AppError)?.message ?? "同期情報を読み込めないため、辞書の同期を保留しました"
+            return
+        }
 
         busy = true
-        let staged = local
+        let current = generation
+        let task = Task.detached(priority: .utility) { try DictionaryCloud.sync(staged, identity: identity) }
+        operation = task
         Task {
-            let result = await Task.detached(priority: .utility) {
-                var copy = staged
-                return Result { try copy.exchange(); return copy }
-            }.value
+            let result = await task.result
+            guard generation == current, enabled else { return }
+            operation = nil
             busy = false
             defer {
                 if again { again = false; refresh() }
             }
-            guard folder?.writer == staged.writer else { return }
-            // 読み込み中にユーザーが編集したときは上書きせず、次の同期で取り込む。
-            guard settings.dictionary == entries else { again = true; return }
+            guard let token = FileManager.default.ubiquityIdentityToken, DictionaryCloud.sameAccount(identity, token),
+                  settings.dictionary == entries else { again = true; return }
             do {
                 let updated = try result.get()
                 guard let snapshot = updated.snapshot else { return }
@@ -236,58 +344,50 @@ final class DictionarySync: ObservableObject {
                     defaults.set(try JSONEncoder().encode(merged), forKey: "dictionary")
                     settings.dictionary = merged
                 }
-                try save(updated)
+                if updated != staged { try save(updated) }
                 message = "最終確認 " + Date().formatted(date: .omitted, time: .shortened)
             } catch let error as AppError {
                 message = error.message
             } catch {
-                message = "同期できません。フォルダとファイルを確認してください"
+                message = "iCloud と同期できません。自動で再試行します。"
             }
         }
     }
 
     private func save(_ updated: DictionaryFolder) throws {
-        guard folder != updated else { return }
         defaults.set(try JSONEncoder().encode(updated), forKey: key)
-        folder = updated
     }
 }
 
 struct DictionarySyncView: View {
     @ObservedObject private var sync = DictionarySync.shared
-    #if os(iOS)
-    let chooseFolder: () -> Void
-    #else
-    private func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.message = "iCloud Drive で iPhone と同じ辞書用フォルダを選んでください"
-        panel.prompt = "同期する"
-        if panel.runModal() == .OK, let url = panel.url { sync.connect(url) }
-    }
-    #endif
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let folder = sync.folder {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: Binding(get: { sync.enabled }, set: { sync.setEnabled($0) })) {
+                Label("iCloudで辞書を同期", systemImage: "icloud")
+            }
+            .toggleStyle(.switch)
+            .disabled(!DictionaryCloud.supported)
+            .accessibilityIdentifier("dictionaryCloudToggle")
+            if !DictionaryCloud.supported {
+                Text("このビルドでは iCloud を利用できません。iCloud 対応の署名が必要です。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Text("同じ Apple Account の Mac と iPhone で、個別登録した語の追加・変更・削除を共有します。")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if DictionaryCloud.supported && (sync.enabled || !sync.message.isEmpty) {
                 HStack {
-                    Label(folder.name, systemImage: "folder").lineLimit(1)
-                    Spacer()
-                    Button("今すぐ同期") { sync.refresh() }.disabled(sync.busy)
-                    Button("同期を停止") { sync.disconnect() }
+                    Text(sync.busy ? "同期中…" : sync.message)
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if sync.enabled {
+                        Spacer()
+                        Button("今すぐ同期") { sync.refresh() }.disabled(sync.busy)
+                            .buttonStyle(.borderless)
+                    }
                 }
-                Text(sync.busy ? "同期中…" : sync.message).font(.caption).foregroundStyle(.secondary)
-            } else {
-                Button(action: chooseFolder) { Label("iCloud Drive で辞書を同期", systemImage: "icloud") }
-                Text(sync.message.isEmpty ? "Mac と iPhone で同じ非共有フォルダを選びます。個別登録した語の追加・編集・削除が両方に反映されます。" : sync.message)
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
-        #if os(iOS)
-        .buttonStyle(.borderless)
-        #endif
         .onAppear { sync.refresh() }
     }
 }

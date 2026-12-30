@@ -6,4 +6,13 @@
 	<string>話した言葉を文字にするためにマイクを使います。音声は iPhone の中だけで処理されます。</string>
 	<key>OilVoiceAppGroup</key><string>$(OILVOICE_APP_GROUP)</string>
 	<key>UILaunchScreen</key><dict/>
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.io.github.hirykawa.oilvoice</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key><true/>
+			<key>NSUbiquitousContainerName</key><string>OilVoice</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key><string>ANY</string>
+		</dict>
+	</dict>
 </dict></plist>

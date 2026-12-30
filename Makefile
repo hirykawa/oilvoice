@@ -4,12 +4,13 @@
 #   make run        開発版をビルドして起動
 #   make release    製品版 build/OilVoice.app を作る
 #   make install    製品版を /Applications にコピー
-#   make dist       製品版の DMG・ZIP・SHA256SUMS.txt を dist/ に作る（リリース用）
+#   make dist       製品版を Developer ID で署名して Apple に公証を申請し、dist/<版>/ に梱包する
 #   make eval       精度を測る（eval/data/ の音声を認識して CER を出す。eval/README.md）
 #   make eval-samples  評価用の読み上げ音声を eval/data/ に作る
 #   make stats      版ごとのダウンロード数を出す（GitHub Releases。gh が必要）
 #   make ios        iPhone 版の Xcode プロジェクトを用意する（ios/README.md）
 #   make ios-test   iPhone 版をシミュレータで通しで試す
+#   make mac-cloud  Apple Development 署名で iCloud 対応の Mac 版を作る（RELEASE=1 で製品版の ID）
 #   make clean      アプリのビルド成果物を消す（speech.cpp のビルドは残す）
 
 # 開発版はバンドル ID と名前を変え、設定・キーチェーン・ログ・許可を製品版と分ける
@@ -35,9 +36,12 @@ SPEECH_LIB  := $(SPEECH_BLD)/libspeech-static.a
 all: app
 
 # speech.cpp: Metal を埋め込んだ静的ライブラリ。CLI・サーバーは作らない。
-$(SPEECH_LIB):
+# __FILE__ からビルドした Mac のホームディレクトリが配布物に残らないようにする。
+$(SPEECH_LIB): Makefile
 	cmake -S $(SPEECH_DIR) -B $(SPEECH_BLD) \
 	  -DCMAKE_BUILD_TYPE=Release \
+	  "-DCMAKE_C_FLAGS=-ffile-prefix-map=\"$(CURDIR)\"=." \
+	  "-DCMAKE_CXX_FLAGS=-ffile-prefix-map=\"$(CURDIR)\"=." \
 	  -DBUILD_SHARED_LIBS=OFF \
 	  -DGGML_NATIVE=OFF \
 	  -DGGML_METAL=ON \
@@ -73,6 +77,8 @@ app: $(SPEECH_LIB) $(SOURCES) Resources/Info.plist
 	cp THIRD_PARTY_NOTICES.md "$(APP)/Contents/Resources/"
 	@mkdir -p "$(APP)/Contents/Resources/Licenses"
 	cp LICENSES/* "$(APP)/Contents/Resources/Licenses/"
+	@# 署名付きローカル版と出力先を再利用しても、開発端末の情報を配布物に残さない
+	rm -f "$(APP)/Contents/embedded.provisionprofile"
 	@# 指定要件をバンドル ID にして、ビルドし直してもアクセシビリティの許可とキーチェーンが残るようにする
 	printf 'designated => identifier "%s"\n' "$(BUNDLE_ID)" > $(BUILD)/designated.req
 	codesign --force --sign "$${CODESIGN_IDENTITY:--}" \
@@ -94,16 +100,10 @@ install: release
 	cp -R $(BUILD)/OilVoice.app /Applications/
 	@echo "→ /Applications/OilVoice.app"
 
-# リリースに載せる 3 つ。アプリの自動アップデートは ZIP と SHA256SUMS.txt を使う
-dist: release
-	@mkdir -p dist
-	rm -rf $(BUILD)/dmg && mkdir -p $(BUILD)/dmg
-	cp -R $(BUILD)/OilVoice.app $(BUILD)/dmg/ && ln -s /Applications $(BUILD)/dmg/Applications
-	hdiutil create -quiet -volname OilVoice -srcfolder $(BUILD)/dmg -format UDZO -ov dist/OilVoice-$(VERSION)-macos-arm64.dmg
-	rm -rf $(BUILD)/dmg dist/OilVoice-$(VERSION)-macos-arm64.zip
-	cd $(BUILD) && ditto -c -k --keepParent OilVoice.app ../dist/OilVoice-$(VERSION)-macos-arm64.zip
-	cd dist && shasum -a 256 OilVoice-$(VERSION)-macos-arm64.dmg OilVoice-$(VERSION)-macos-arm64.zip > SHA256SUMS.txt
-	@cat dist/SHA256SUMS.txt
+# 公証に失敗した場合は配布物を作らない。ローカルの開発用アプリには触れない。
+dist: $(SPEECH_LIB)
+	ruby mac/cloud-project.rb
+	python3 mac/distribute.py
 
 # 精度の評価。設定を変えて比べるときは ALPHA= GUARD=0 NO_DICT=1 SPEED= FOCUS=1 を付ける
 EVAL_DIR ?= eval/data
@@ -140,6 +140,14 @@ ios-project:
 
 ios-test: ios
 	ios/test.sh
+
+.PHONY: mac-cloud
+mac-cloud: $(SPEECH_LIB)
+	ruby mac/cloud-project.rb
+	xcodebuild -project build/cloud/OilVoiceMac.xcodeproj -scheme "$(APP_NAME)" \
+	  -configuration Release -destination 'platform=macOS,arch=arm64' \
+	  -derivedDataPath build/cloud/$(if $(filter 1,$(RELEASE)),prod,dev) \
+	  -allowProvisioningUpdates build
 
 clean:
 	rm -rf $(BUILD)

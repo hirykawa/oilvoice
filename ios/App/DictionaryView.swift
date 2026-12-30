@@ -5,12 +5,11 @@ struct DictionaryView: View {
     @ObservedObject private var settings = AppSettings.shared
     @State private var editing: DictionaryEntry?
     @State private var importing = false
-    @State private var choosingFolder = false
     @State private var importResult: String?
 
     var body: some View {
         List {
-            Section { DictionarySyncView { choosingFolder = true; importing = true } }
+            Section { DictionarySyncView() }
             Section {
                 if settings.dictionary.isEmpty {
                     ContentUnavailableView("辞書は空です", systemImage: "character.book.closed",
@@ -29,15 +28,11 @@ struct DictionaryView: View {
         }
         .navigationTitle("辞書")
         .toolbar {
-            ToolbarItem { Button("読み込む", systemImage: "square.and.arrow.down") { choosingFolder = false; importing = true } }
+            ToolbarItem { Button("読み込む", systemImage: "square.and.arrow.down") { importing = true } }
             ToolbarItem { Button("追加", systemImage: "plus") { editing = DictionaryEntry(written: "", readings: "") } }
         }
         .sheet(item: $editing) { e in EntryEditor(entry: e, save: save) }
-        .fileImporter(isPresented: $importing, allowedContentTypes: choosingFolder ? [.folder] : [.json, .plainText]) { result in
-            if choosingFolder {
-                if case .success(let url) = result { DictionarySync.shared.connect(url) }
-            } else { load(result) }
-        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText], onCompletion: load)
         .alert(importResult ?? "", isPresented: .init(get: { importResult != nil }, set: { if !$0 { importResult = nil } })) {}
     }
 
