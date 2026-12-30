@@ -8,18 +8,24 @@ struct SpeedRecord: Codable, Identifiable {
     /// 話した長さと、「入力」を押してから文字ができるまで（秒）
     var audio: Double
     var wait: Double
-    /// ほかのアプリを使っている間（キーボードから）の認識か
+    /// 旧版で保存した本体の記録を表示するための区分
     var background: Bool
     var error: String?
 
+    var keyboard: KeyboardSpeed?
+
     private static let key = "speedRecords"
 
-    static func load() -> [SpeedRecord] {
+    private static func appRecords() -> [SpeedRecord] {
         UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([SpeedRecord].self, from: $0) } ?? []
     }
 
-    func save() {
-        UserDefaults.standard.set(try? JSONEncoder().encode(Array(([self] + Self.load()).prefix(30))), forKey: Self.key)
+    static func load() -> [SpeedRecord] {
+        let keyboard = KeyboardSpeed.records().map {
+            SpeedRecord(date: $0.date, engine: "coreML", audio: $0.audio, wait: $0.wait,
+                        background: false, error: $0.error, keyboard: $0)
+        }
+        return Array((appRecords() + keyboard).sorted { $0.date > $1.date }.prefix(30))
     }
 
     /// 機種の識別名（iPhone17,3 など）と iOS の版

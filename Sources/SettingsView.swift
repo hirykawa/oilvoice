@@ -486,7 +486,10 @@ private struct DictionaryTab: View {
                 Text("ライブラリ（\(s.dictionaryLibraries.count) ファイル）").tag(1)
             }
             .pickerStyle(.segmented).labelsHidden()
-            if section == 0 { DictionaryEntriesView() } else { DictionaryLibrariesView() }
+            if section == 0 {
+                DictionarySyncView()
+                DictionaryEntriesView()
+            } else { DictionaryLibrariesView() }
             Divider()
             HStack {
                 Text("強める度合い")

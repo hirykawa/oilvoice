@@ -16,25 +16,12 @@ struct License: Identifiable {
         License(name: "Haas-ja-v1.5（Core ML 版）", use: "日本語の音声認識（Neural Engine）", license: "Apache License 2.0",
                 copyright: "Third Intelligence, Inc.", url: "https://huggingface.co/third-intelligence/Haas-ja-v1.5-CoreML",
                 file: "Haas-ja-v1.5-Apache-2.0.txt"),
-        License(name: "Haas-ja-v1.5（GGUF 版）", use: "日本語の音声認識（CPU、選んだときだけ）", license: "Apache License 2.0",
-                copyright: "Third Intelligence, Inc.（GGUF への変換: sakasegawa）", url: "https://huggingface.co/sakasegawa/Haas-ja-v1.5-GGUF",
-                file: "Haas-ja-v1.5-Apache-2.0.txt"),
-        License(name: "Silero VAD v6.2（GGUF 版）", use: "話している区間の検出", license: "MIT License",
-                copyright: "Copyright (c) 2020-present Silero Team（GGUF への変換: sakasegawa）", url: "https://github.com/snakers4/silero-vad",
-                file: "silero-vad-MIT.txt"),
     ]
 
     static let code = [
         License(name: "HaasCoreML（Haas-ASR）", use: "Core ML 版の認識を動かす", license: "Apache License 2.0",
                 copyright: "Third Intelligence, Inc.", url: "https://github.com/third-intelligence/Haas-ASR",
                 file: "Haas-ja-v1.5-Apache-2.0.txt"),
-        License(name: "speech.cpp", use: "話している区間の検出と、CPU での認識を動かす", license: "MIT License",
-                copyright: "Copyright (c) 2026 Sakasegawa", url: "https://github.com/nyosegawa/speech.cpp", file: "speech.cpp-MIT.txt"),
-        License(name: "ggml", use: "speech.cpp の計算ライブラリ", license: "MIT License",
-                copyright: "Copyright (c) 2023-2026 The ggml authors", url: "https://github.com/nyosegawa/ggml", file: "ggml-MIT.txt"),
-        License(name: "tinyBLAS・Arm Optimized Routines・YaRN", use: "ggml に含まれる計算のコード", license: "MIT License",
-                copyright: "Copyright 2024 Mozilla Foundation\nCopyright (c) Arm Limited\nCopyright (c) 2023 Jeffrey Quesnelle and Bowen Peng",
-                url: "https://github.com/nyosegawa/ggml", file: "ggml-third-party-MIT.txt"),
     ]
 
     var text: String {

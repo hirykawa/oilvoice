@@ -3,7 +3,7 @@ import UIKit
 
 struct KeyboardView: View {
     @ObservedObject var model: KeyboardModel
-    private var s: LinkState { model.state }
+    private var s: DictationState { model.state }
     private var listening: Bool { s.phase == .listening }
 
     var body: some View {
@@ -34,16 +34,13 @@ struct KeyboardView: View {
 
     private var message: Text {
         let hint: (String) -> Text = { Text($0).foregroundStyle(.secondary) }
-        if !model.hasFullAccess { return hint("設定 › 一般 › キーボード › OilVoice で「フルアクセスを許可」をオンにしてください。アプリと文字を受け渡すのに使います。") }
+        if !model.hasFullAccess { return hint("設定 › 一般 › キーボード › OilVoice で「フルアクセスを許可」をオンにしてください。本体とモデルや辞書を共有するために必要です。") }
         if let n = model.notice { return hint(n) }
         switch s.phase {
         case .listening where s.fixed.isEmpty && s.partial.isEmpty: return hint("話してください")
-        case .listening: return Text("\(Text(s.fixed))\(Text(s.partial).foregroundStyle(.secondary))")
-        case .finishing: return hint("文字にしています…")
-        case .off, .ready:
-            if let r = model.pending { return Text(r.text) }
-            if let e = s.error { return Text(e).foregroundStyle(.red) }
-            return hint(s.phase == .ready ? "待機中" : "「話す」を押すと OilVoice が開き、録音が始まります")
+        case .finishing where s.fixed.isEmpty && s.partial.isEmpty: return hint("文字にしています…")
+        case .listening, .finishing: return Text("\(Text(s.fixed))\(Text(s.partial).foregroundStyle(.secondary))")
+        case .idle: return hint("キーボード内の Haas（Core ML）で音声入力できます")
         }
     }
 
@@ -51,13 +48,13 @@ struct KeyboardView: View {
 
     private var talkRow: some View {
         HStack(spacing: 8) {
-            if listening || s.phase == .finishing {
+            if model.starting || listening || s.phase == .finishing {
                 Button { model.cancel() } label: { Image(systemName: "xmark").font(.title3.weight(.semibold)).frame(width: 60, height: 64) }
                     .buttonStyle(KeyStyle()).accessibilityLabel("取り消し")
             }
-            Button(action: main) {
+            Button(action: model.talk) {
                 HStack(spacing: 12) {
-                    if s.phase == .finishing { ProgressView().tint(Theme.ink) }
+                    if model.starting || s.phase == .finishing { ProgressView().tint(Theme.ink) }
                     else { Waveform(level: listening ? s.level : 0.6).frame(width: 38, height: 34) }
                     Text(mainLabel).font(.title3.weight(.semibold))
                 }
@@ -66,20 +63,17 @@ struct KeyboardView: View {
                 .background(Theme.amber.gradient, in: .rect(cornerRadius: 16))
             }
             .buttonStyle(.plain)
-            .disabled(!model.hasFullAccess || s.phase == .finishing)
+            .disabled(!model.hasFullAccess || model.starting || s.phase == .finishing)
             .opacity(model.hasFullAccess ? 1 : 0.4)
             .accessibilityIdentifier("main")
         }
     }
 
     private var mainLabel: String {
+        if model.starting { return "準備中" }
         if listening { return "入力" }
         if s.phase == .finishing { return "文字にしています" }
-        return model.pending == nil ? "話す" : "この文を入力"
-    }
-
-    private func main() {
-        if !listening, let r = model.pending { model.insert(r) } else { model.talk() }
+        return "話す"
     }
 
     // MARK: - 文字キー

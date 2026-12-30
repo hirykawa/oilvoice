@@ -1,24 +1,12 @@
 import CoreML
 import Foundation
 
-/// 認識のしかた
-enum EngineKind: String, CaseIterable, Identifiable {
-    /// 公式の Core ML 版を Neural Engine で動かす
-    case coreML
-    /// Mac 版と同じ GGUF を CPU で動かす。バックグラウンドで Neural Engine を使えない機種・iOS のための予備
-    case cpu
-    var id: String { rawValue }
-    var label: String { self == .coreML ? "Neural Engine（速い）" : "CPU（予備）" }
-    var size: String { self == .coreML ? "約 0.67 GB" : "約 0.38 GB" }
-    var other: EngineKind { self == .coreML ? .cpu : .coreML }
-}
-
 /// 公式の Core ML 版 Haas-ja-v1.5（int8、Apache-2.0）。固定リビジョンと SHA-256 で確認する。
 /// 話者を追う機能は使わないので、そのためのネットワーク（speaker.mlpackage）は取得しない。
 enum CoreMLModel {
     static let repo = "third-intelligence/Haas-ja-v1.5-CoreML"
     static let revision = "d94a9ea278fe0b23d2e4fcc3c4d5e11d547ee061"
-    static let folder = "Haas-ja-v1.5-int8"
+    static let folder = Link.modelFolder
     static let files: [(path: String, size: Int64, sha: String)] = [
         ("config.json", 916, "22737bb36eca13f11ef4b123a3c15fe663ce24e397ae503cb0600ccbc7044013"),
         ("decoder.bin", 25_019_004, "204b6001f3b2e7b7bd0e1092f74b2ce65eac72ba6fb7016ea93a9c59aa74a02a"),
@@ -36,56 +24,62 @@ enum CoreMLModel {
 }
 
 extension CoreMLModel {
-    static var directory: URL { ModelManager.shared.directory.appendingPathComponent(folder, isDirectory: true) }
+    private static var legacyDirectory: URL {
+        ModelManager.shared.directory.appendingPathComponent(folder, isDirectory: true)
+    }
+    // 取得済みの判定にはキーボードから読める共有領域だけを使う。
+    static func prepareSharedDirectory() {
+        guard let shared = Link.keyboardModel else { return }
+        var dir = shared.deletingLastPathComponent()
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
+        if !fm.fileExists(atPath: shared.path), fm.fileExists(atPath: legacyDirectory.path) {
+            try? fm.moveItem(at: legacyDirectory, to: shared)
+        }
+    }
 
-    private static func exists(_ f: (path: String, size: Int64, sha: String)) -> Bool {
+    private static func exists(in directory: URL, _ f: (path: String, size: Int64, sha: String)) -> Bool {
         let attrs = try? FileManager.default.attributesOfItem(atPath: directory.appendingPathComponent(f.path).path)
         return (attrs?[.size] as? NSNumber)?.int64Value == f.size
     }
 
-    private static var isCompiled: Bool {
+    private static func isCompiled(in directory: URL) -> Bool {
         FileManager.default.fileExists(atPath: directory.appendingPathComponent(compiled).path)
     }
 
     static var isInstalled: Bool {
-        isCompiled && files.allSatisfy { $0.path.hasPrefix(package) || exists($0) }
+        guard let directory = Link.keyboardModel else { return false }
+        return isCompiled(in: directory) && files.allSatisfy { $0.path.hasPrefix(package) || exists(in: directory, $0) }
     }
 
     /// 足りないファイルだけを取得し、この iPhone で使える形にする
     static func ensure() async throws {
+        prepareSharedDirectory()
+        guard let directory = Link.keyboardModel else { throw AppError("キーボードとの共有領域を開けません") }
+        let compiledAlready = isCompiled(in: directory)
         let models = ModelManager.shared
         // 小さいファイルから取り、最後に大きな重みを取る
-        for f in files.sorted(by: { $0.size < $1.size }) where !exists(f) && !(isCompiled && f.path.hasPrefix(package)) {
+        for f in files.sorted(by: { $0.size < $1.size }) where !exists(in: directory, f) && !(compiledAlready && f.path.hasPrefix(package)) {
             try await models.fetch(repo: repo, revision: revision, file: "\(folder)/\(f.path)", sha: f.sha,
                                    to: directory.appendingPathComponent(f.path), label: "音声認識モデル")
         }
-        guard !isCompiled else { return }
+        guard !compiledAlready else { return }
         // 変換した形を、消えないモデルの置き場に置く。元のファイル（約 0.64 GB）はもう使わないので消す
         let fm = FileManager.default
         let made = try await MLModel.compileModel(at: directory.appendingPathComponent(package))
         try fm.moveItem(at: made, to: directory.appendingPathComponent(compiled))
         try? fm.removeItem(at: directory.appendingPathComponent(package))
     }
-
-    static func delete() { try? FileManager.default.removeItem(at: directory) }
 }
 
 extension ModelManager {
-    func isReady(_ kind: EngineKind) -> Bool {
-        vadInstalled && (kind == .coreML ? CoreMLModel.isInstalled : isInstalled(AppSettings.shared.modelVariant))
-    }
+    var isReady: Bool { CoreMLModel.isInstalled }
 
-    func ensure(_ kind: EngineKind) async throws {
-        switch kind {
-        case .cpu: try await ensure(AppSettings.shared.modelVariant)
-        case .coreML:
-            try await ensureVAD()
-            try await CoreMLModel.ensure()
-            await MainActor.run { self.state = .ready }
-        }
-    }
-
-    func delete(_ kind: EngineKind) {
-        if kind == .coreML { CoreMLModel.delete(); objectWillChange.send() } else { delete(AppSettings.shared.modelVariant) }
+    func ensure() async throws {
+        try await CoreMLModel.ensure()
+        await MainActor.run { self.state = .ready }
     }
 }

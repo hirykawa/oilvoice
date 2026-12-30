@@ -1,16 +1,14 @@
 # ios/OilVoice.xcodeproj を作る（make ios-project）。ファイルを足したら実行し直す。
 # 要るもの: gem install xcodeproj
-require "fileutils"
 require "xcodeproj"
 Dir.chdir(__dir__)
 
-# Mac 版と共有する認識まわりのコード
-SHARED = %w[AutoGain Common DebugLog Dictionary DictionaryMatcher DictionaryTransfer LiveTranscriber
-            ModelManager RecognitionModel SpeechEngine TextFormatter].map { |f| "../Sources/#{f}.swift" }
+# Mac 版のコードのうち、整形と辞書による置換はキーボードだけが使う。
+APP_SOURCES = %w[Common Dictionary DictionarySync DictionaryTransfer ModelManager RecognitionModel]
+KEYBOARD_SOURCES = %w[Common Dictionary DictionaryMatcher DictionaryTransfer RecognitionModel TextFormatter]
 
 mac = Xcodeproj::Plist.read_from_path("../Resources/Info.plist")
 
-FileUtils.rm_rf("OilVoice.xcodeproj")
 proj = Xcodeproj::Project.new("OilVoice.xcodeproj")
 config = proj.new_file("Config.xcconfig")
 proj.build_configurations.each do |c|
@@ -39,7 +37,9 @@ add.(app, "App", "*.swift"); add.(app, "Shared", "*.swift")
 add.(kbd, "Keyboard", "*.swift"); add.(kbd, "Shared", "*.swift")
 add.(ui, "UITests", "*.swift")
 core = proj.new_group("Core（Mac 版と共有）", "../Sources")
-app.add_file_references(SHARED.map { |f| core.new_file(File.basename(f)) })
+files = (APP_SOURCES | KEYBOARD_SOURCES).to_h { |name| [name, core.new_file("#{name}.swift")] }
+app.add_file_references(files.values_at(*APP_SOURCES))
+kbd.add_file_references(files.values_at(*KEYBOARD_SOURCES))
 
 privacy = groups["Shared"].new_file("PrivacyInfo.xcprivacy")
 app.add_resources([privacy, groups["App"].new_file("Assets.xcassets"), proj.main_group.new_reference("../LICENSES").tap { |r| r.last_known_file_type = "folder" }])
@@ -51,10 +51,10 @@ package.relative_path = "../vendor/Haas-ASR/ondevice/coreml/swift"
 proj.root_object.package_references << package
 product = proj.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
 product.product_name = "HaasCoreML"
-app.package_product_dependencies << product
+kbd.package_product_dependencies << product
 link = proj.new(Xcodeproj::Project::Object::PBXBuildFile)
 link.product_ref = product
-app.frameworks_build_phase.files << link
+kbd.frameworks_build_phase.files << link
 
 app.add_dependency(kbd)
 embed = app.new_copy_files_build_phase("Embed App Extensions")
@@ -70,10 +70,6 @@ set.(app, "PRODUCT_BUNDLE_IDENTIFIER" => "$(OILVOICE_BUNDLE_ID)", "PRODUCT_NAME"
           "INFOPLIST_KEY_UISupportedInterfaceOrientations" => "UIInterfaceOrientationPortrait",
           "CODE_SIGN_ENTITLEMENTS" => "OilVoice.entitlements",
           "ASSETCATALOG_COMPILER_APPICON_NAME" => "AppIcon", "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME" => "",
-          "SWIFT_OBJC_BRIDGING_HEADER" => "../Sources/Bridge.h",
-          "HEADER_SEARCH_PATHS" => ["$(SRCROOT)/../vendor/speech.cpp/include"],
-          "LIBRARY_SEARCH_PATHS" => ["$(SRCROOT)/build/lib/$(PLATFORM_NAME)"],
-          "OTHER_LDFLAGS" => %w[-lspeech -lc++ -framework Accelerate],
           "LD_RUNPATH_SEARCH_PATHS" => ["$(inherited)", "@executable_path/Frameworks"])
 set.(kbd, "PRODUCT_BUNDLE_IDENTIFIER" => "$(OILVOICE_BUNDLE_ID).keyboard", "PRODUCT_NAME" => "OilVoiceKeyboard",
           "INFOPLIST_FILE" => "Keyboard/Info.plist", "GENERATE_INFOPLIST_FILE" => "YES",

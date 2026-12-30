@@ -15,7 +15,6 @@ final class SpeechEngine {
     static let sampleRate = 16_000
 
     let queue = DispatchQueue(label: "oilvoice.asr", qos: .userInitiated)
-    private var asr: OpaquePointer?
     private var vad: OpaquePointer?
     private(set) var loadedPath: String?
     /// speech.cpp の代わりに認識するもの（あれば asr は読み込まない）
@@ -39,9 +38,12 @@ final class SpeechEngine {
         get { flagLock.lock(); defer { flagLock.unlock() }; return optionsValue }
         set { flagLock.lock(); optionsValue = newValue; flagLock.unlock() }
     }
+    #if os(macOS)
+    private var asr: OpaquePointer?
     /// モデルに加えた声：声紋ファイル（パスと更新日時）→ 声の名前。`queue` の上だけで触る。
     /// speech.cpp には声を外す API がないので、登録し直したら別の名前で加える
     private var addedVoices: [String: String] = [:]
+    #endif
 
     private static func check(_ status: speech_status, _ what: String) throws {
         if status.rawValue < 0 {
@@ -51,8 +53,9 @@ final class SpeechEngine {
         }
     }
 
+    #if os(macOS)
     /// モデルを読み込む（既に同じものを読んでいれば何もしない）。既定では GPU（Metal）を使い、起動時にウォームアップする。
-    /// `cpuThreads` を渡すと CPU で動かす（iOS はバックグラウンドで GPU を使えないため）
+    /// `cpuThreads` を渡すと CPU で動かす
     func load(asrPath: String, vadPath: String, cpuThreads: Int32? = nil) throws {
         try queue.sync {
             if loadedPath == asrPath, asr != nil, vad != nil { return }
@@ -78,6 +81,7 @@ final class SpeechEngine {
             setLoaded(true)
         }
     }
+    #endif
 
     /// 認識は `recognizer` に任せ、区間検出だけを speech.cpp で行う
     func load(recognizer r: SpeechRecognizer, vadPath: String) throws {
@@ -112,10 +116,12 @@ final class SpeechEngine {
     /// 読み込んだものをすべて手放す（queue の上で呼ぶ）
     private func free() {
         setLoaded(false)
-        if let a = asr { speech_model_free(a); asr = nil }
         if let v = vad { speech_model_free(v); vad = nil }
         recognizer = nil
+        #if os(macOS)
+        if let a = asr { speech_model_free(a); asr = nil }
         addedVoices = [:]
+        #endif
         loadedPath = nil
     }
 
@@ -157,6 +163,7 @@ final class SpeechEngine {
             if stop?.isFired == true { throw CancellationError() }
             return try recognizer.transcribe(samples, keywords: keywords, mode: options.transcriptMode)
         }
+        #if os(macOS)
         guard let asr else { throw AppError("モデルが読み込まれていません") }
         var req: OpaquePointer?
         try Self.check(speech_request_new(asr, &req), "request")
@@ -181,8 +188,12 @@ final class SpeechEngine {
         try Self.check(status, "認識")
         guard let result = speech_request_result(req), let t = speech_result_text(result) else { return "" }
         return String(cString: t)
+        #else
+        throw AppError("モデルが読み込まれていません")
+        #endif
     }
 
+    #if os(macOS)
     /// 声紋ファイルをモデルに加え（加えてあればそのまま）、その声の名前を返す。`queue` 上から呼ぶ。
     /// 加えられないときは声を追わずに認識する（入力そのものは止めない）
     private func voiceName(for path: String, model: OpaquePointer) -> String? {
@@ -234,6 +245,7 @@ final class SpeechEngine {
         for v in samples { u16(UInt16(bitPattern: Int16(max(-1, min(1, v)) * 32767))) }
         try d.write(to: url, options: .atomic)
     }
+    #endif
 
     func transcribe(_ samples: [Float], keywords: String, alpha: Double) throws -> String {
         try queue.sync {

@@ -21,8 +21,6 @@ final class LiveTranscriber {
         /// 話し終えたとき、最後の息継ぎまで認識済みなら、認識し直さずにそれを使う
         var reusesLastPause = false
 
-        /// CPU で認識する iPhone 版。話し終えてから認識し直す長さを短くして、待ち時間を縮める
-        static let cpu = Tuning(commitAtPauseAfter: 6, maxUnit: 12, reusesLastPause: true)
         /// Neural Engine で認識する iPhone 版。1 回の認識が 20 秒の窓に収まる長さで区切る
         static let neuralEngine = Tuning(commitAtPauseAfter: 10, maxUnit: 18, reusesLastPause: true)
     }

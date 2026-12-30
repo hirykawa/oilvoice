@@ -17,7 +17,6 @@ final class KeyboardFlowTests: XCTestCase {
     private func launchApp(feed: Bool = true) {
         let env = ProcessInfo.processInfo.environment
         if feed { app.launchEnvironment["OILVOICE_FEED"] = env["OILVOICE_FEED"] }
-        app.launchArguments = ["-engine", env["OILVOICE_ENGINE"] ?? "coreML"]
         app.launch()
     }
 
@@ -52,9 +51,28 @@ final class KeyboardFlowTests: XCTestCase {
         try XCTSkipUnless(get.waitForExistence(timeout: 5), "取得済み")
         get.tap()
         shot("0-download")
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == ''"), object: app.buttons["talk"])
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 900), .completed)
+        XCTAssertTrue(app.staticTexts["モデル取得済み"].waitForExistence(timeout: 900))
         shot("0-ready")
+    }
+
+    /// 空の辞書でも同期を設定でき、JSON の読み込みと別のフォルダ選択画面が開く
+    func testDictionarySyncPicker() {
+        launchApp()
+        app.swipeUp()
+        app.staticTexts["辞書"].firstMatch.tap()
+        let sync = app.buttons["iCloud Drive で辞書を同期"]
+        XCTAssertTrue(sync.waitForExistence(timeout: 5))
+        shot("12-dictionary")
+        sync.tap()
+        let choose = app.buttons.matching(NSPredicate(format: "label IN %@", ["開く", "Open", "選択", "Choose"])).firstMatch
+        XCTAssertTrue(choose.waitForExistence(timeout: 10))
+        // ファイルを選ばずフォルダだけで「開く」を押せることを確認する。端末内に同期ファイルは作らない。
+        let browse = app.tabBars.buttons.matching(NSPredicate(format: "label IN %@", ["ブラウズ", "Browse"])).firstMatch
+        if browse.exists { browse.tap() }
+        let local = app.staticTexts.matching(NSPredicate(format: "label IN %@", ["このiPhone内", "On My iPhone"])).firstMatch
+        if local.waitForExistence(timeout: 3) { local.tap() }
+        XCTAssertTrue(choose.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        shot("13-dictionary-folder")
     }
 
     /// ライセンスの一覧と本文が出る
@@ -63,6 +81,11 @@ final class KeyboardFlowTests: XCTestCase {
         app.swipeUp()
         app.staticTexts["設定"].firstMatch.tap()
         app.swipeUp()
+        let engine = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Haas（Core ML）'")).firstMatch
+        XCTAssertTrue(engine.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS '認識の方式'")).firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '待機する時間'")).firstMatch.exists)
+        shot("9-settings")
         app.staticTexts["ライセンス"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["HaasCoreML（Haas-ASR）"].waitForExistence(timeout: 5))
         shot("10-licenses")
@@ -76,104 +99,117 @@ final class KeyboardFlowTests: XCTestCase {
         (field.value as? String ?? "").components(separatedBy: "音声入力を使うと").count - 1
     }
 
+    // キーボードの表示と Safari の入力欄は別プロセスで更新される。
+    private func waitForInsertion(after before: Int) {
+        let inserted = XCTNSPredicateExpectation(predicate: NSPredicate { object, _ in
+            guard let value = (object as? XCUIElement)?.value as? String else { return false }
+            return value.components(separatedBy: "音声入力を使うと").count - 1 > before
+        }, object: field)
+        let result = XCTWaiter.wait(for: [inserted], timeout: 4)
+        if result != .completed { shot("missing-insertion") }
+        XCTAssertEqual(sentences - before, 1)
+    }
+
     private func waitLabel(_ e: XCUIElement, _ label: String, _ timeout: TimeInterval = 20) {
         let p = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", label), object: e)
         XCTAssertEqual(XCTWaiter.wait(for: [p], timeout: timeout), .completed, "「\(label)」にならない（今は \(e.label)）")
     }
 
-    /// 待機中：アプリを切り替えずに、キーボードだけで話して入力できる
-    func testDictateFromKeyboardWhileStandingBy() {
+    /// 本体を終了せずに入力先に移っても、録音と認識はキーボードで完結する。
+    func testKeyboardWithAppInBackground() {
+        app.launchEnvironment["OILVOICE_TEST_KEYBOARD"] = "1"
         launchApp()
+        XCTAssertTrue(app.staticTexts["モデル取得済み"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["talk"].exists)
         shot("1-home")
-        app.buttons["talk"].tap()
-        XCTAssertTrue(app.buttons["話し終える"].waitForExistence(timeout: 10))
-        sleep(3)
-        app.buttons["talk"].tap()
-        XCTAssertTrue(app.buttons["待機を終える（マイクを閉じる）"].waitForExistence(timeout: 30))
-
         let main = openHostKeyboard()
-        waitLabel(main, "この文を入力")     // アプリで話した文が残っている
-        shot("2-keyboard-pending")
+        waitLabel(main, "話す")
         let before = sentences
         main.tap()
-        waitLabel(main, "話す")
-        main.tap()
         waitLabel(main, "入力")
-        sleep(6)
+        sleep(3)
         shot("3-keyboard-listening")
-        XCTAssertEqual(host.state, .runningForeground)
         main.tap()
         waitLabel(main, "話す", 30)
+        waitForInsertion(after: before)
+        XCTAssertEqual(host.state, .runningForeground)
+        XCTAssertNotEqual(app.state, .runningForeground)
         shot("4-keyboard-inserted")
-        let value = field.value as? String ?? ""
-        print("INSERTED: \(value)")
-        XCTAssertEqual(sentences - before, 2, "2 回分の文が入っていない: \(value)")
+    }
 
-        // 取り消すと、何も入らずに待機へ戻る
+    /// 本体を終了しても Safari から移動しない。WebKit から WAV の音を流して実際に Haas で認識する。
+    func testKeyboardDictatesWithoutOpeningApp() {
+        app.launchEnvironment["OILVOICE_TEST_KEYBOARD"] = "1"
+        launchApp()
+        XCTAssertTrue(app.staticTexts["モデル取得済み"].waitForExistence(timeout: 10))
+        app.terminate()
+        let main = openHostKeyboard()
+        waitLabel(main, "話す")
+        let before = sentences
+        main.tap()
+        waitLabel(main, "入力")
+        XCTAssertEqual(host.state, .runningForeground)
+        XCTAssertEqual(app.state, .notRunning)
+        sleep(3)
+        shot("5-inline-recording")
+        main.tap()
+        waitLabel(main, "話す")
+        waitForInsertion(after: before)
+        shot("6-inline-inserted")
+
         main.tap()
         waitLabel(main, "入力")
         host.buttons["取り消し"].tap()
         waitLabel(main, "話す")
-        XCTAssertEqual(field.value as? String, value)
-    }
-
-    /// 待機していないとき：「話す」で OilVoice が開いて話し始め、戻って入力できる
-    func testKeyboardOpensAppWhenOff() {
-        launchApp()          // 起動すると待機していない状態に戻る
-        let main = openHostKeyboard()
-        waitLabel(main, "話す")
-        shot("5-keyboard-off")
-        let before = sentences
+        XCTAssertEqual(sentences - before, 1)
         main.tap()
-        for label in ["開く", "Open"] {
-            let b = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons[label]
-            if b.waitForExistence(timeout: 2) { b.tap() }
-        }
-        XCTAssertTrue(app.staticTexts["聞いています"].waitForExistence(timeout: 15), "キーボードから OilVoice が開かない")
-        shot("6-return-guide")
-        sleep(3)
-        host.activate()
         waitLabel(main, "入力")
-        shot("7-back")
+        // 再利用時に Safari の入力欄を変更せず、キーボード内で文字が伸びる。
+        let preview = host.staticTexts.matching(NSPredicate(format: "label CONTAINS '音声入力'")).firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 12))
+        let first = preview.label
+        let longer = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label != %@ AND label CONTAINS '音声入力'", first), object: preview)
+        XCTAssertEqual(XCTWaiter.wait(for: [longer], timeout: 12), .completed)
+        XCTAssertEqual(sentences - before, 1)
+        XCTAssertEqual(app.state, .notRunning)
+        shot("7-live-preview")
         main.tap()
-        waitLabel(main, "話す", 30)
-        let value = field.value as? String ?? ""
-        print("INSERTED: \(value)")
-        XCTAssertEqual(sentences - before, 1, value)
+        waitLabel(main, "話す")
+        waitForInsertion(after: before + 1)
+        XCTAssertEqual(app.state, .notRunning)
+        XCTAssertEqual(host.state, .runningForeground)
+
+        // 本体を開くのは、終了後に計測値を確認するためだけ。
+        launchApp()
+        app.swipeUp()
+        app.staticTexts["設定"].firstMatch.tap()
+        app.swipeUp()
+        app.staticTexts["速さの記録"].firstMatch.tap()
+        let reused = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'モデル再利用' AND label CONTAINS '途中表示 '")).firstMatch
+        XCTAssertTrue(reused.waitForExistence(timeout: 5))
+        let method = app.staticTexts.matching(NSPredicate(format: "label == 'ストリーミング' OR label == '区間ごとに認識'")).firstMatch
+        XCTAssertTrue(method.waitForExistence(timeout: 5))
+        shot("8-keyboard-speed")
     }
 
-    /// 実際のマイクで、キーボードから起動 → 左上の「◀」で戻る → 入力 → 待機中にもう一度、を確かめる。
-    /// 人が話すか音を流す必要があるので、ふだんは飛ばす（TEST_RUNNER_OILVOICE_REAL_MIC=1 で行う）
+    /// 実機でマイクと端末内認識を確認する。人が話す必要があるので明示時だけ実行する。
     func testRealMicrophone() throws {
         try XCTSkipIf(ProcessInfo.processInfo.environment["OILVOICE_REAL_MIC"] == nil)
         launchApp(feed: false)
+        app.terminate()
         let main = openHostKeyboard()
         waitLabel(main, "話す")
-        let start = field.value as? String ?? ""
-        main.tap()
-        XCTAssertTrue(app.staticTexts["聞いています"].waitForExistence(timeout: 15))
-        shot("8-mic-guide")
-        let back = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["breadcrumb"]
-        XCTAssertTrue(back.waitForExistence(timeout: 5), "左上の「◀」がない")
-        back.tap()
-        XCTAssertTrue(host.wait(for: .runningForeground, timeout: 5), "元のアプリに戻らない")
-        waitLabel(main, "入力")
-        sleep(12)
-        shot("9-mic-listening")
-        main.tap()
-        waitLabel(main, "話す", 30)
-        let first = field.value as? String ?? ""
-        print("INSERTED: \(first)")
-        XCTAssertNotEqual(first, start, "1 回目が入っていない")
-
-        main.tap()
-        waitLabel(main, "入力")
-        sleep(12)
-        main.tap()
-        waitLabel(main, "話す", 30)
-        shot("9-mic-second")
-        let second = field.value as? String ?? ""
-        print("INSERTED: \(second)")
-        XCTAssertNotEqual(second, first, "2 回目が入っていない")
+        for _ in 0..<2 {
+            let start = field.value as? String ?? ""
+            main.tap()
+            waitLabel(main, "入力", 100)
+            sleep(8)
+            main.tap()
+            waitLabel(main, "話す", 30)
+            XCTAssertNotEqual(field.value as? String, start)
+            XCTAssertEqual(app.state, .notRunning)
+            XCTAssertEqual(host.state, .runningForeground)
+        }
     }
 }

@@ -12,6 +12,7 @@ enum TranscriptMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+#if os(macOS)
 /// 認識モデルの量子化（ファイル・大きさ・SHA-256）
 enum ModelVariant: String, Codable, CaseIterable, Identifiable {
     case q4_k, q5_k, q6_k, q8_0
@@ -49,3 +50,4 @@ enum ModelVariant: String, Codable, CaseIterable, Identifiable {
         }
     }
 }
+#endif

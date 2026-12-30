@@ -13,6 +13,8 @@ OilVoice は次のソフトウェアとモデルを使っています。各ラ�
 | ggml（speech.cpp の submodule） | 推論ライブラリ（Metal） | MIT License | Copyright (c) 2023-2026 The ggml authors | https://github.com/nyosegawa/ggml |
 | ggml に含まれるコード（tinyBLAS、Arm Optimized Routines、YaRN） | CPU での計算 | MIT License | Copyright 2024 Mozilla Foundation / Copyright (c) Arm Limited / Copyright (c) 2023 Jeffrey Quesnelle and Bowen Peng | https://github.com/nyosegawa/ggml |
 
+tinyBLAS、Arm Optimized Routines、YaRN のライセンス全文は `ggml-third-party-MIT.txt` にまとめています。
+
 ## 初回起動時にダウンロードするモデル
 
 モデルはアプリに同梱せず、初回起動時に Hugging Face から取得します（固定リビジョン・SHA-256 で確認）。

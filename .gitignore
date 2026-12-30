@@ -6,14 +6,57 @@ dist/
 
 eval/data/
 
-ios/Local.xcconfig
+Local.xcconfig
+Local.xcconfig.*
+!Local.xcconfig.example
+*.local.xcconfig
+*.local.xcconfig.*
+*.xcuserstate
 xcuserdata/
 ios/OilVoice.xcodeproj/project.xcworkspace/
+DerivedData/
+*.xcresult
+*.dSYM
+*.dSYM.zip
+*.xcappdata
+*.xccrashpoint
+*.crash
+*.ips
 
 # 配信用のビルドと、署名・App Store Connect の鍵
 *.ipa
 *.xcarchive
 *.mobileprovision
+*.provisionprofile
 *.p12
 *.p8
 *.cer
+*.pfx
+*.pem
+*.key
+*.keychain
+*.keychain-db
+*.certSigningRequest
+*.csr
+*.xcdistributionlogs/
+*.developerprofile
+private_keys/
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# 個人の辞書・音声入力データ・端末で生成するモデル
+OilVoice-Dictionary-*.json
+oilvoice-dictionary.json
+keyboard-test.wav
+state.json
+*.wav
+*.m4a
+*.caf
+*.sqlite
+*.sqlite-*
+*.gguf
+*.mlmodelc/
+*.mlpackage/
+Haas-ja-v1.5-int8/

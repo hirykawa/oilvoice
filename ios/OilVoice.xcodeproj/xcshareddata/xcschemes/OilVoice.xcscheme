@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "F1B23985FF99CF0F35C79A98"
+               BlueprintIdentifier = "97C56D675675512E425D1160"
                BuildableName = "OilVoice.app"
                BlueprintName = "OilVoice"
                ReferencedContainer = "container:OilVoice.xcodeproj">
@@ -28,7 +28,7 @@
             buildForAnalyzing = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "0421193EF2E1EBB5573C8EC7"
+               BlueprintIdentifier = "B2DFCB04CD1ACE211FE5FD6A"
                BuildableName = "OilVoiceUITests.xctest"
                BlueprintName = "OilVoiceUITests"
                ReferencedContainer = "container:OilVoice.xcodeproj">
@@ -44,7 +44,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "F1B23985FF99CF0F35C79A98"
+            BlueprintIdentifier = "97C56D675675512E425D1160"
             BuildableName = "OilVoice.app"
             BlueprintName = "OilVoice"
             ReferencedContainer = "container:OilVoice.xcodeproj">
@@ -55,7 +55,7 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "0421193EF2E1EBB5573C8EC7"
+               BlueprintIdentifier = "B2DFCB04CD1ACE211FE5FD6A"
                BuildableName = "OilVoiceUITests.xctest"
                BlueprintName = "OilVoiceUITests"
                ReferencedContainer = "container:OilVoice.xcodeproj">
@@ -77,7 +77,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "F1B23985FF99CF0F35C79A98"
+            BlueprintIdentifier = "97C56D675675512E425D1160"
             BuildableName = "OilVoice.app"
             BlueprintName = "OilVoice"
             ReferencedContainer = "container:OilVoice.xcodeproj">
@@ -94,7 +94,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "F1B23985FF99CF0F35C79A98"
+            BlueprintIdentifier = "97C56D675675512E425D1160"
             BuildableName = "OilVoice.app"
             BlueprintName = "OilVoice"
             ReferencedContainer = "container:OilVoice.xcodeproj">

@@ -8,7 +8,7 @@
 #   make eval       精度を測る（eval/data/ の音声を認識して CER を出す。eval/README.md）
 #   make eval-samples  評価用の読み上げ音声を eval/data/ に作る
 #   make stats      版ごとのダウンロード数を出す（GitHub Releases。gh が必要）
-#   make ios        iPhone 版のライブラリと Xcode プロジェクトを用意する（ios/README.md）
+#   make ios        iPhone 版の Xcode プロジェクトを用意する（ios/README.md）
 #   make ios-test   iPhone 版をシミュレータで通しで試す
 #   make clean      アプリのビルド成果物を消す（speech.cpp のビルドは残す）
 
@@ -30,7 +30,7 @@ MIN_MACOS   := 14.0
 SOURCES     := $(wildcard Sources/*.swift)
 SPEECH_LIB  := $(SPEECH_BLD)/libspeech-static.a
 
-.PHONY: all speech app run release install dist clean distclean eval eval-samples stats ios ios-speech ios-project ios-test
+.PHONY: all speech app run release install dist clean distclean eval eval-samples stats ios ios-project ios-test
 
 all: app
 
@@ -133,11 +133,7 @@ stats:
 	      END { printf "%-10s %-12s %8d %14d\n", "合計", "", d, z }'
 
 # iPhone 版。ios-project は、ios/ にファイルを足したときと版を上げたときに実行する（gem install xcodeproj が必要）
-ios: ios-speech ios-project
-
-ios-speech:
-	ios/build-speech.sh iphoneos
-	ios/build-speech.sh iphonesimulator
+ios: ios-project
 
 ios-project:
 	ruby ios/project.rb
@@ -150,3 +146,10 @@ clean:
 
 distclean: clean
 	rm -rf $(SPEECH_BLD)
+
+.PHONY: test-dictionary-sync
+test-dictionary-sync:
+	@mkdir -p $(BUILD)
+	swiftc -swift-version 5 Sources/Common.swift Sources/Dictionary.swift Sources/DictionaryTransfer.swift \
+	  Sources/DictionarySync.swift Tests/DictionarySyncTests.swift -o $(BUILD)/test-dictionary-sync
+	$(BUILD)/test-dictionary-sync

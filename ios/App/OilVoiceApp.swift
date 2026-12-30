@@ -8,19 +8,23 @@ struct OilVoiceApp: App {
         var v = URLResourceValues()
         v.isExcludedFromBackup = true
         try? dir.setResourceValues(v)
-        _ = DictationSession.shared
+        CoreMLModel.prepareSharedDirectory()
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["OILVOICE_TEST_KEYBOARD"] == "1",
+           let path = AppInfo.feedPath, let url = Link.container?.appendingPathComponent("keyboard-test.wav"),
+           let wave = try? Data(contentsOf: URL(fileURLWithPath: path)) {
+            try? wave.write(to: url, options: .atomic)
+            Link.defaults?.set(Date().addingTimeInterval(120), forKey: "testKeyboardUntil")
+        } else {
+            Link.defaults?.removeObject(forKey: "testKeyboardUntil")
+        }
+        #endif
     }
 
     var body: some Scene {
         WindowGroup {
             HomeView()
                 .tint(Theme.amber)
-                .onOpenURL { url in
-                    guard url.scheme == Link.scheme, url.host() == "start" else { return }
-                    let session = DictationSession.shared
-                    session.openedFromKeyboard = true
-                    Task { await session.start() }
-                }
         }
     }
 }

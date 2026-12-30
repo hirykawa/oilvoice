@@ -5,12 +5,14 @@ import Foundation
 final class ModelManager: NSObject, ObservableObject, URLSessionDownloadDelegate {
     static let shared = ModelManager()
 
+    #if os(macOS)
     static let haasRepo = "sakasegawa/Haas-ja-v1.5-GGUF"
     static let haasRevision = "ddee7137f2df76c246607664c136d2a29aba30a2"
     static let vadRepo = "sakasegawa/silero-vad-GGUF"
     static let vadRevision = "7fcb7aa2a70c312f8579fc987b3e1cdecf9321ca"
     static let vadFile = "silero-vad-309K-v6.2-F32.gguf"
     static let vadSHA = "2fc312514e5fc4fa4ffd02b25c76a4853fa4130e8fb9777d01502183b01238cb"
+    #endif
 
     enum State: Equatable {
         case idle
@@ -29,6 +31,7 @@ final class ModelManager: NSObject, ObservableObject, URLSessionDownloadDelegate
         return dir
     }()
 
+    #if os(macOS)
     func path(for variant: ModelVariant) -> URL { directory.appendingPathComponent(variant.fileName) }
     var vadPath: URL { directory.appendingPathComponent(Self.vadFile) }
 
@@ -40,6 +43,7 @@ final class ModelManager: NSObject, ObservableObject, URLSessionDownloadDelegate
     }
 
     var vadInstalled: Bool { FileManager.default.fileExists(atPath: vadPath.path) }
+    #endif
 
     // MARK: - ダウンロード
 
@@ -52,6 +56,7 @@ final class ModelManager: NSObject, ObservableObject, URLSessionDownloadDelegate
         session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
     }
 
+    #if os(macOS)
     /// 必要なファイルを揃える。揃っていれば何もしない。
     func ensure(_ variant: ModelVariant) async throws {
         try await ensureVAD()
@@ -83,6 +88,7 @@ final class ModelManager: NSObject, ObservableObject, URLSessionDownloadDelegate
         try? FileManager.default.removeItem(at: path(for: variant))
         objectWillChange.send()
     }
+    #endif
 
     func fetch(repo: String, revision: String, file: String, sha: String, to dest: URL, label: String) async throws {
         let url = URL(string: "https://huggingface.co/\(repo)/resolve/\(revision)/\(file)")!
