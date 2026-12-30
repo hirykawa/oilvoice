@@ -1,7 +1,7 @@
 # OilVoice for iPhone
 
 どのアプリの入力欄でも、OilVoice キーボードの「話す」を押して話すと文字が入ります。
-認識は Mac 版と同じ Haas-ja-v1.5 を iPhone の中で動かし、音声も文字も外に送りません。iOS 26 以降で動きます。
+認識は Mac 版と同じ Haas-ja-v1.5 の公式 Core ML 版を、iPhone の Neural Engine で動かします。音声も文字も外に送りません。iOS 26 以降で動きます。
 
 ## 使い方
 
@@ -33,11 +33,33 @@ iOS のキーボードはマイクを使えず、メモリも少ないので認�
 
 フルアクセスは、キーボードとアプリの間で操作と文字を受け渡すのに使います。
 
+## TestFlight に上げる
+
+有料の Apple Developer Program のチームを `ios/Local.xcconfig` に書いておきます。同じ版は 2 度上げられないので、
+`Resources/Info.plist` の `CFBundleVersion` を上げて `make ios-project` を実行してから、次を行います。
+
+```sh
+xcodebuild archive -project ios/OilVoice.xcodeproj -scheme OilVoice -destination 'generic/platform=iOS' \
+  -archivePath ios/build/OilVoice.xcarchive -allowProvisioningUpdates
+xcodebuild -exportArchive -archivePath ios/build/OilVoice.xcarchive -exportPath ios/build/export \
+  -exportOptionsPlist ios/ExportOptions.plist -allowProvisioningUpdates
+```
+
+`ExportOptions.plist` は内部テスト専用で上げる設定です。外部の人に配るときは `testFlightInternalTestingOnly` を外します。
+
 ## Mac 版との違い
 
 - まだないもの：画面の文字を手がかりにする機能、AI 整形、フォーカスモード、ファイルの文字起こし、「送信して」（キーボードからは送信ボタンを押せない）
 - 辞書は別に持つ。Mac 版で書き出した JSON を読み込める
-- 認識は GPU ではなく CPU（2 スレッド）。iOS はバックグラウンドで GPU を使わせないため。話している途中の表示は Mac 版より間隔が空く
+- 認識の動かし方。iOS はバックグラウンドで GPU を使わせないので、次の 2 つから選ぶ（設定 › 認識の方式）
+
+| 方式 | モデル | 使いどころ |
+|---|---|---|
+| Neural Engine（既定） | 公式の Core ML 版 int8（約 0.67 GB） | 速い。最初の 1 回は、iPhone 向けの変換に 1〜2 分かかる |
+| CPU（予備） | Mac 版と同じ GGUF Q4_K（約 0.38 GB） | キーボードから使うと認識に失敗するとき |
+
+バックグラウンドで Neural Engine を使えるかは、Apple の文書に書かれておらず、iOS の版で変わる可能性があります。
+「設定 › 速さの記録」に、話した長さ・待ち時間・キーボードからの認識かどうか・失敗の理由が残るので、実機で確かめられます（話した内容は残しません）。
 
 ## 中身
 
@@ -46,7 +68,10 @@ iOS のキーボードはマイクを使えず、メモリも少ないので認�
 | `App/` | 本体アプリ。`DictationSession` が待機・録音・認識を受け持つ |
 | `Keyboard/` | キーボード拡張 |
 | `Shared/Link.swift` | 両者の受け渡し（App Group の `state.json` と Darwin 通知） |
+| `App/HaasRecognizer.swift` | 公式の Core ML 版で認識する（`vendor/Haas-ASR` の Swift パッケージを使う） |
+| `App/Licenses.swift` | アプリの「設定 › ライセンス」に出す一覧。使うものを変えたら直す |
 | `../Sources/` | 認識・辞書・整形・モデル管理は Mac 版と共有（一覧は `project.rb` の `SHARED`） |
 
-`make ios-test` は、専用のシミュレータで Safari の入力欄に話して入れるまでを通しで試します（先に `make eval-samples` と、Mac 版でのモデルのダウンロードが必要）。
+`make ios-test` は、専用のシミュレータで Safari の入力欄に話して入れるまでを通しで試します（先に `make eval-samples` と、Mac 版でのモデルのダウンロードが必要。Core ML 版は最初の 1 回にアプリからダウンロードする）。
+`ENGINE=cpu make ios-test` で CPU の方式を試します。Simulator アプリは閉じておいてください（Mac の入力ソースに合わせてキーボードの一覧が書き換わり、試験の途中でキーボードが切り替わるため）。
 画面は `ios/build/shots/` に残ります。

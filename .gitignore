@@ -8,3 +8,12 @@ eval/data/
 
 ios/Local.xcconfig
 xcuserdata/
+ios/OilVoice.xcodeproj/project.xcworkspace/
+
+# 配信用のビルドと、署名・App Store Connect の鍵
+*.ipa
+*.xcarchive
+*.mobileprovision
+*.p12
+*.p8
+*.cer

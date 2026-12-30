@@ -10,6 +10,8 @@ final class DictationSession: ObservableObject {
     @Published private(set) var state = LinkState()
     /// キーボードから開かれて話し始めたか（元のアプリへの戻り方を案内する）
     @Published var openedFromKeyboard = false
+    /// モデルを初めて読み込んでいる（Neural Engine 向けの変換に 1 分ほどかかる）
+    @Published private(set) var preparing = false
 
     private nonisolated(unsafe) let engine = SpeechEngine.shared
     private nonisolated(unsafe) let settings = AppSettings.shared
@@ -26,14 +28,19 @@ final class DictationSession: ObservableObject {
     /// モデルの読み込みと解放を、頼まれた順に行う
     private let modelQueue = DispatchQueue(label: "oilvoice.model", qos: .userInitiated)
     private var generation = 0
+    /// 「入力」を押した時刻（待ち時間の記録用）
+    private var finishedAt = Date()
     /// 認識（engine.queue の上だけで触る）
     private nonisolated(unsafe) var transcriber: LiveTranscriber?
+
+    /// 話し終えたとき、途中の認識を打ち切る合図
+    private var stopSignal = SpeechEngine.StopSignal()
 
     /// 認識に使う CPU のスレッド数。iOS はバックグラウンドで GPU を使えないので CPU で動かす
     private nonisolated static let threads: Int32 = 2
     /// 話している途中の認識は、かかった時間のこの倍だけ休んでから次に進む。
     /// iOS は、バックグラウンドで CPU を平均 80% 以上使い続けるアプリを止めるため（2 スレッド × 1/3 ≒ 67%）
-    private nonisolated static let restRatio = 2.0
+    private nonisolated static let cpuRestRatio = 2.0
     /// 1 回の音声入力の上限
     private static let maxLength: TimeInterval = 5 * 60
 
@@ -71,13 +78,49 @@ final class DictationSession: ObservableObject {
         }
     }
 
+    // MARK: - モデル
+
+    /// 選んだ方式のモデルを読み込む（読み込み済みなら何もしない）。modelQueue の上で呼ぶ
+    private nonisolated func loadModel(_ kind: EngineKind) throws {
+        let models = ModelManager.shared
+        switch kind {
+        case .coreML: try engine.load(recognizer: HaasRecognizer(directory: CoreMLModel.directory), vadPath: models.vadPath.path)
+        case .cpu: try engine.load(asrPath: models.path(for: .q4_k).path, vadPath: models.vadPath.path, cpuThreads: Self.threads)
+        }
+    }
+
+    /// アプリを開いたときに、先にモデルを読み込んでおく（話し始めてから待たないように）
+    func warmUp() {
+        let kind = settings.engine
+        guard state.phase == .off, !preparing, models.isReady(kind) else { return }
+        preparing = true
+        modelQueue.async { [self] in
+            let t0 = Date()
+            var failure: String?
+            do { try loadModel(kind) } catch { failure = String(describing: error) }
+            DebugLog.log(String(format: "warm up %.2f s ", Date().timeIntervalSince(t0)) + (failure ?? "ok"))
+            DispatchQueue.main.async { [self] in
+                preparing = false
+                if let failure { fail("認識モデルを読み込めません: \(failure)") }
+                // 読み込んでいる間にアプリを離れていたら、メモリを空ける
+                if state.phase == .off, UIApplication.shared.applicationState == .background { release() }
+            }
+        }
+    }
+
+    /// 使わないモデルを手放す（待機していないときだけ）
+    func release() {
+        guard state.phase == .off else { return }
+        modelQueue.async { [self] in engine.unload() }
+    }
+
     // MARK: - 待機
 
     /// 話し始める。待機していなければ、マイクを開いてから始める（アプリが前面にあるときだけ開ける）
     func start() async {
         guard state.phase == .off || state.phase == .ready else { return }
         if state.phase == .off {
-            guard models.isInstalled(settings.modelVariant), models.vadInstalled else {
+            guard models.isReady(settings.engine) else {
                 fail("先に認識モデルをダウンロードしてください"); return
             }
             guard AppInfo.feedPath != nil ? true : await AVAudioApplication.requestRecordPermission() else {
@@ -105,14 +148,15 @@ final class DictationSession: ObservableObject {
     /// 待機をやめてマイクを閉じる
     func end(error: String? = nil, keeping result: LinkState.Result? = nil) {
         generation += 1
+        stopSignal.fire()
         heartbeat?.invalidate(); heartbeat = nil
         levelTimer?.invalidate(); levelTimer = nil
         recorder.close()
         recorder.discard()
         openedFromKeyboard = false
         engine.queue.async { [self] in transcriber = nil }
-        // モデルは約 0.5 GB あるので、使わない間は手放す
-        modelQueue.async { [self] in engine.unload() }
+        // 使わない間はモデルを手放す。アプリを開いたままなら、またすぐ話せるように残す
+        if UIApplication.shared.applicationState == .background { modelQueue.async { [self] in engine.unload() } }
         closeAfterDelivery = false
         state = LinkState(result: result, error: error)
         publish()
@@ -148,6 +192,8 @@ final class DictationSession: ObservableObject {
     private func listen() {
         generation += 1
         let gen = generation
+        let stop = SpeechEngine.StopSignal()
+        stopSignal = stop
         state.phase = .listening
         state.fixed = ""; state.partial = ""; state.level = 0
         state.result = nil; state.error = nil
@@ -155,13 +201,13 @@ final class DictationSession: ObservableObject {
         publish()
         DebugLog.log("listen")
 
-        let asr = models.path(for: settings.modelVariant).path, vad = models.vadPath.path
+        let kind = settings.engine
         let keywords = settings.dictionary.keywordsString, alpha = settings.keywordsAlpha
         // モデルを読んでいる間も録音は進み、読み終えたら頭から認識する
         modelQueue.async { [self] in
             do {
                 let t0 = Date()
-                try engine.load(asrPath: asr, vadPath: vad, cpuThreads: Self.threads)
+                try loadModel(kind)
                 DebugLog.log(String(format: "model ready in %.2f s", Date().timeIntervalSince(t0)))
             } catch {
                 DebugLog.log("load failed: \(error.localizedDescription)")
@@ -173,8 +219,9 @@ final class DictationSession: ObservableObject {
             }
             engine.queue.async { [self] in
                 transcriber = LiveTranscriber(engine: engine, recorder: recorder, settings: settings,
-                                              keywords: keywords, alpha: alpha, guardKeywords: true)
-                step(gen)
+                                              keywords: keywords, alpha: alpha, guardKeywords: true,
+                                              tuning: kind == .coreML ? .neuralEngine : .cpu, stop: stop)
+                step(gen, restRatio: kind == .coreML ? 0.5 : Self.cpuRestRatio)
             }
         }
         levelTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { _ in
@@ -192,7 +239,7 @@ final class DictationSession: ObservableObject {
     }
 
     /// 話している途中の認識を 1 回進め、少し休んでから次を予約する（engine.queue の上で呼ぶ）
-    private nonisolated func step(_ gen: Int) {
+    private nonisolated func step(_ gen: Int, restRatio: Double) {
         guard let t = transcriber else { return }
         let t0 = ProcessInfo.processInfo.systemUptime
         let u = t.step()
@@ -204,7 +251,7 @@ final class DictationSession: ObservableObject {
                 state.partial = u.tail
                 publish()
             }
-            engine.queue.asyncAfter(deadline: .now() + max(0.12, spent * Self.restRatio)) { [self] in step(gen) }
+            engine.queue.asyncAfter(deadline: .now() + max(0.12, spent * restRatio)) { [self] in step(gen, restRatio: restRatio) }
         }
     }
 
@@ -213,6 +260,8 @@ final class DictationSession: ObservableObject {
         guard state.phase == .listening else { return }
         let gen = generation
         DebugLog.log("finish")
+        stopSignal.fire()
+        finishedAt = Date()
         levelTimer?.invalidate(); levelTimer = nil
         state.phase = .finishing
         state.level = 0
@@ -234,21 +283,28 @@ final class DictationSession: ObservableObject {
             }
             let t0 = Date()
             let raw = transcriber?.finish() ?? ""
+            let failure = transcriber?.failure.map { String(describing: $0) }
             transcriber = nil
             DebugLog.log(String(format: "final recognition %.2f s", Date().timeIntervalSince(t0)))
-            DispatchQueue.main.async { self.deliver(raw, gen) }
+            DispatchQueue.main.async { self.deliver(raw, gen, failure: failure) }
         }
     }
 
-    private func deliver(_ raw: String, _ gen: Int) {
+    private func deliver(_ raw: String, _ gen: Int, failure: String?) {
         guard gen == generation, state.phase == .finishing else { return }
+        SpeedRecord(engine: settings.engine.rawValue, audio: Double(recorder.count) / Double(SpeechEngine.sampleRate),
+                    wait: Date().timeIntervalSince(finishedAt),
+                    background: UIApplication.shared.applicationState == .background, error: failure).save()
         recorder.discard()
         let text = TextFormatter.finalize(raw, settings: settings)
         DebugLog.log("result: " + DebugLog.userText(text))
         state.phase = .ready
         state.fixed = ""; state.partial = ""
         state.result = text.isEmpty ? nil : .init(id: UUID(), text: text)
-        if text.isEmpty { state.error = "声を聞き取れませんでした" }
+        if text.isEmpty {
+            state.error = failure == nil ? "声を聞き取れませんでした"
+                : settings.engine == .coreML ? "認識に失敗しました。設定 › 認識の方式 で CPU に切り替えると使えることがあります" : "認識に失敗しました"
+        }
         if closeAfterDelivery { end(error: state.error, keeping: state.result); return }
         extendStandby()
         publish()
@@ -258,6 +314,7 @@ final class DictationSession: ObservableObject {
         guard state.phase == .listening || state.phase == .finishing else { return }
         DebugLog.log("cancel")
         generation += 1
+        stopSignal.fire()
         levelTimer?.invalidate(); levelTimer = nil
         recorder.endCapture()
         recorder.discard()

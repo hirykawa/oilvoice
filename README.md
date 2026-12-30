@@ -62,7 +62,7 @@ OilVoice は Apple の開発者署名・公証をしていないため、初め�
 
 ## iPhone 版（開発中）
 
-キーボードから話して入力する iPhone 版が [`ios/`](ios/README.md) にあります。認識は Mac 版と同じモデルを iPhone の中で動かします。
+キーボードから話して入力する iPhone 版が [`ios/`](ios/README.md) にあります。認識は Mac 版と同じ Haas-ja-v1.5 を iPhone の中で動かします。
 配布はまだしていないので、Xcode で自分の iPhone に入れて使います。
 
 ## 構成

@@ -1,5 +1,13 @@
 import Foundation
 
+/// speech.cpp の代わりに使う認識の実行方法（iPhone 版の Core ML）。SpeechEngine の queue の上だけで呼ばれる
+protocol SpeechRecognizer: AnyObject {
+    /// 同じモデルかを見分ける名前
+    var id: String { get }
+    func load() throws
+    func transcribe(_ samples: UnsafeBufferPointer<Float>, keywords: String, mode: String) throws -> String
+}
+
 /// speech.cpp（MIT）の C API を包む。認識モデル Haas-ja-v1.5 と Silero VAD を1つずつ持つ。
 /// speech.cpp のモデルは同時に1リクエストしか処理しないので、呼び出しはすべて `queue` に直列化する。
 final class SpeechEngine {
@@ -10,6 +18,8 @@ final class SpeechEngine {
     private var asr: OpaquePointer?
     private var vad: OpaquePointer?
     private(set) var loadedPath: String?
+    /// speech.cpp の代わりに認識するもの（あれば asr は読み込まない）
+    private var recognizer: SpeechRecognizer?
 
     private let flagLock = NSLock()
     private var loadedFlag = false
@@ -46,9 +56,7 @@ final class SpeechEngine {
     func load(asrPath: String, vadPath: String, cpuThreads: Int32? = nil) throws {
         try queue.sync {
             if loadedPath == asrPath, asr != nil, vad != nil { return }
-            setLoaded(false)
-            if let a = asr { speech_model_free(a); asr = nil }
-            if let v = vad { speech_model_free(v); vad = nil }
+            free()
 
             var params: OpaquePointer?
             try Self.check(speech_load_params_new(&params), "load params")
@@ -61,45 +69,95 @@ final class SpeechEngine {
 
             var a: OpaquePointer?
             try Self.check(speech_model_load(asrPath, params, &a), "音声認識モデルの読み込み")
-            var v: OpaquePointer?
-            do {
-                // VAD は小さいので CPU で十分（GPU の取り合いを避ける）
-                var vp: OpaquePointer?
-                try Self.check(speech_load_params_new(&vp), "load params")
-                defer { speech_load_params_free(vp) }
-                _ = speech_load_params_set_device(vp, "cpu")
-                _ = speech_load_params_set_threads(vp, 1)
-                try Self.check(speech_model_load(vadPath, vp, &v), "音声区間検出モデルの読み込み")
-            } catch {
+            do { vad = try Self.loadVAD(vadPath) } catch {
                 speech_model_free(a)
                 throw error
             }
             asr = a
-            vad = v
-            addedVoices = [:]
             loadedPath = asrPath
             setLoaded(true)
         }
     }
 
+    /// 認識は `recognizer` に任せ、区間検出だけを speech.cpp で行う
+    func load(recognizer r: SpeechRecognizer, vadPath: String) throws {
+        try queue.sync {
+            if loadedPath == r.id, recognizer != nil, vad != nil { return }
+            free()
+            try r.load()
+            vad = try Self.loadVAD(vadPath)
+            recognizer = r
+            loadedPath = r.id
+            setLoaded(true)
+        }
+    }
+
+    private static func loadVAD(_ path: String) throws -> OpaquePointer? {
+        // VAD は小さいので CPU で十分（GPU の取り合いを避ける）
+        var params: OpaquePointer?
+        try check(speech_load_params_new(&params), "load params")
+        defer { speech_load_params_free(params) }
+        _ = speech_load_params_set_device(params, "cpu")
+        _ = speech_load_params_set_threads(params, 1)
+        var v: OpaquePointer?
+        try check(speech_model_load(path, params, &v), "音声区間検出モデルの読み込み")
+        return v
+    }
+
     func unload() {
         setLoaded(false)
-        queue.sync {
-            if let a = asr { speech_model_free(a); asr = nil }
-            if let v = vad { speech_model_free(v); vad = nil }
-            addedVoices = [:]
-            loadedPath = nil
-        }
+        queue.sync { free() }
+    }
+
+    /// 読み込んだものをすべて手放す（queue の上で呼ぶ）
+    private func free() {
+        setLoaded(false)
+        if let a = asr { speech_model_free(a); asr = nil }
+        if let v = vad { speech_model_free(v); vad = nil }
+        recognizer = nil
+        addedVoices = [:]
+        loadedPath = nil
     }
 
     // MARK: - 認識（queue の上で呼ぶ）
 
+    /// 進んでいる認識を、ほかのスレッドから打ち切るための合図。一度送ると、この合図を渡した認識はその後もすべてやめる
+    final class StopSignal: @unchecked Sendable {
+        private let lock = NSLock()
+        private var fired = false
+        private var request: OpaquePointer?
+
+        var isFired: Bool { lock.lock(); defer { lock.unlock() }; return fired }
+
+        func fire() {
+            lock.lock(); defer { lock.unlock() }
+            fired = true
+            if let request { speech_request_cancel(request) }
+        }
+
+        /// 認識を始める前に登録する。すでに合図が送られていれば false
+        fileprivate func attach(_ r: OpaquePointer?) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            guard !fired else { return false }
+            request = r
+            return true
+        }
+
+        fileprivate func detach() { lock.lock(); request = nil; lock.unlock() }
+    }
+
     /// 16 kHz モノラルの音声を認識する。`queue` 上から呼ぶこと。
+    /// `stop` で打ち切られたときは CancellationError を投げる。
     /// `guardKeywords`：語彙ブーストで変わった箇所は、辞書の語を丸ごと含むときだけ採る（speech.cpp の既定も true）
-    func transcribeOnQueue(_ samples: UnsafeBufferPointer<Float>, keywords: String, alpha: Double, guardKeywords: Bool = true) throws -> String {
-        guard let asr else { throw AppError("モデルが読み込まれていません") }
+    func transcribeOnQueue(_ samples: UnsafeBufferPointer<Float>, keywords: String, alpha: Double, guardKeywords: Bool = true,
+                           stop: StopSignal? = nil) throws -> String {
         // 20 ms 未満は受け付けないので、短すぎるものは空とする
         guard samples.count >= Self.sampleRate / 20 else { return "" }
+        if let recognizer {
+            if stop?.isFired == true { throw CancellationError() }
+            return try recognizer.transcribe(samples, keywords: keywords, mode: options.transcriptMode)
+        }
+        guard let asr else { throw AppError("モデルが読み込まれていません") }
         var req: OpaquePointer?
         try Self.check(speech_request_new(asr, &req), "request")
         defer { speech_request_free(req) }
@@ -116,7 +174,11 @@ final class SpeechEngine {
         if let path = opt.voicePath, let name = voiceName(for: path, model: asr) {
             try Self.check(speech_request_set_string(req, SPEECH_OPT_VOICE, name), "voice")
         }
-        try Self.check(speech_transcribe(req), "認識")
+        if let stop, !stop.attach(req) { throw CancellationError() }
+        let status = speech_transcribe(req)
+        stop?.detach()
+        if status == SPEECH_CANCELLED { throw CancellationError() }
+        try Self.check(status, "認識")
         guard let result = speech_request_result(req), let t = speech_result_text(result) else { return "" }
         return String(cString: t)
     }

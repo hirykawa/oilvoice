@@ -42,9 +42,19 @@ core = proj.new_group("Core（Mac 版と共有）", "../Sources")
 app.add_file_references(SHARED.map { |f| core.new_file(File.basename(f)) })
 
 privacy = groups["Shared"].new_file("PrivacyInfo.xcprivacy")
-app.add_resources([privacy, groups["App"].new_file("Assets.xcassets"), proj.new_file("../THIRD_PARTY_NOTICES.md"),
-                   proj.main_group.new_reference("../LICENSES").tap { |r| r.last_known_file_type = "folder" }])
+app.add_resources([privacy, groups["App"].new_file("Assets.xcassets"), proj.main_group.new_reference("../LICENSES").tap { |r| r.last_known_file_type = "folder" }])
 kbd.add_resources([privacy])
+
+# 公式の Core ML 版を動かす Swift パッケージ（vendor/Haas-ASR）
+package = proj.new(Xcodeproj::Project::Object::XCLocalSwiftPackageReference)
+package.relative_path = "../vendor/Haas-ASR/ondevice/coreml/swift"
+proj.root_object.package_references << package
+product = proj.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
+product.product_name = "HaasCoreML"
+app.package_product_dependencies << product
+link = proj.new(Xcodeproj::Project::Object::PBXBuildFile)
+link.product_ref = product
+app.frameworks_build_phase.files << link
 
 app.add_dependency(kbd)
 embed = app.new_copy_files_build_phase("Embed App Extensions")
@@ -52,7 +62,8 @@ embed.symbol_dst_subfolder_spec = :plug_ins
 embed.add_file_reference(kbd.product_reference).settings = { "ATTRIBUTES" => ["RemoveHeadersOnCopy"] }
 ui.add_dependency(app)
 
-set = ->(t, h) { t.build_configurations.each { |c| c.build_settings.delete("CODE_SIGN_IDENTITY[sdk=iphoneos*]"); c.build_settings.merge!(h) } }
+# ターゲットごとの既定値（iPad も含む "1,2" など）がプロジェクトの設定に勝たないように消す
+set = ->(t, h) { t.build_configurations.each { |c| ["CODE_SIGN_IDENTITY[sdk=iphoneos*]", "TARGETED_DEVICE_FAMILY", "IPHONEOS_DEPLOYMENT_TARGET"].each { |k| c.build_settings.delete(k) }; c.build_settings.merge!(h) } }
 set.(app, "PRODUCT_BUNDLE_IDENTIFIER" => "$(OILVOICE_BUNDLE_ID)", "PRODUCT_NAME" => "OilVoice",
           "INFOPLIST_FILE" => "App/Info.plist", "GENERATE_INFOPLIST_FILE" => "YES",
           "INFOPLIST_KEY_CFBundleDisplayName" => "OilVoice",

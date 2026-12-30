@@ -54,16 +54,19 @@ final class ModelManager: NSObject, ObservableObject, URLSessionDownloadDelegate
 
     /// 必要なファイルを揃える。揃っていれば何もしない。
     func ensure(_ variant: ModelVariant) async throws {
-        if !vadInstalled {
-            try await fetch(repo: Self.vadRepo, revision: Self.vadRevision, file: Self.vadFile,
-                            sha: Self.vadSHA, to: vadPath, label: "音声区間検出モデル")
-        }
+        try await ensureVAD()
         if !isInstalled(variant) {
             try await fetch(repo: Self.haasRepo, revision: Self.haasRevision, file: variant.fileName,
                             sha: variant.sha256, to: path(for: variant), label: "Haas-ja \(variant.rawValue.uppercased())")
         }
         removeOldModels()
         await MainActor.run { self.state = .ready }
+    }
+
+    func ensureVAD() async throws {
+        guard !vadInstalled else { return }
+        try await fetch(repo: Self.vadRepo, revision: Self.vadRevision, file: Self.vadFile,
+                        sha: Self.vadSHA, to: vadPath, label: "音声区間検出モデル")
     }
 
     /// 以前の版のモデル（Haas-ja-v1.0）は使わないので消す。
@@ -81,7 +84,7 @@ final class ModelManager: NSObject, ObservableObject, URLSessionDownloadDelegate
         objectWillChange.send()
     }
 
-    private func fetch(repo: String, revision: String, file: String, sha: String, to dest: URL, label: String) async throws {
+    func fetch(repo: String, revision: String, file: String, sha: String, to dest: URL, label: String) async throws {
         let url = URL(string: "https://huggingface.co/\(repo)/resolve/\(revision)/\(file)")!
         currentLabel = label
         await MainActor.run { self.state = .downloading(label, 0) }
@@ -97,6 +100,7 @@ final class ModelManager: NSObject, ObservableObject, URLSessionDownloadDelegate
             await MainActor.run { self.state = .failed(msg) }
             throw AppError(msg)
         }
+        try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: dest)
         try FileManager.default.moveItem(at: tmp, to: dest)
     }

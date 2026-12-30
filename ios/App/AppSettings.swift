@@ -11,6 +11,7 @@ final class AppSettings: ObservableObject {
     @Published var addFinalPeriod: Bool
     @Published var transcriptMode: TranscriptMode
     @Published var dictionary: [DictionaryEntry]
+    @Published var engine: EngineKind
     /// 最後に使ってから、マイクを開いたまま待つ分数
     @Published var standbyMinutes: Int
 
@@ -28,6 +29,7 @@ final class AppSettings: ObservableObject {
         addFinalPeriod = d.object(forKey: "addFinalPeriod") as? Bool ?? false
         transcriptMode = TranscriptMode(rawValue: d.string(forKey: "transcriptMode") ?? "") ?? .intended
         dictionary = d.data(forKey: "dictionary").flatMap { try? JSONDecoder().decode([DictionaryEntry].self, from: $0) } ?? []
+        engine = EngineKind(rawValue: d.string(forKey: "engine") ?? "") ?? .coreML
         standbyMinutes = d.object(forKey: "standbyMinutes") as? Int ?? 5
         apply()
         objectWillChange
@@ -41,6 +43,7 @@ final class AppSettings: ObservableObject {
         d.set(addFinalPeriod, forKey: "addFinalPeriod")
         d.set(transcriptMode.rawValue, forKey: "transcriptMode")
         d.set(try? JSONEncoder().encode(dictionary), forKey: "dictionary")
+        d.set(engine.rawValue, forKey: "engine")
         d.set(standbyMinutes, forKey: "standbyMinutes")
     }
 

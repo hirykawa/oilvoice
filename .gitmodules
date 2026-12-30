@@ -1,3 +1,6 @@
 [submodule "vendor/speech.cpp"]
 	path = vendor/speech.cpp
 	url = https://github.com/nyosegawa/speech.cpp.git
+[submodule "vendor/Haas-ASR"]
+	path = vendor/Haas-ASR
+	url = https://github.com/third-intelligence/Haas-ASR.git

@@ -9,7 +9,7 @@ struct HomeView: View {
     @State private var setup = SetupStatus()
     @State private var trial = ""
 
-    private var modelReady: Bool { models.isInstalled(settings.modelVariant) && models.vadInstalled }
+    private var modelReady: Bool { models.isReady(settings.engine) }
 
     var body: some View {
         NavigationStack {
@@ -32,7 +32,10 @@ struct HomeView: View {
             .navigationTitle("OilVoice")
         }
         .sheet(isPresented: $session.openedFromKeyboard) { ReturnGuide(session: session) }
-        .onChange(of: scenePhase, initial: true) { _, p in if p == .active { setup = SetupStatus() } }
+        .onChange(of: scenePhase, initial: true) { _, p in 
+            if p == .active { setup = SetupStatus(); session.warmUp() }
+            if p == .background { session.release() }
+        }
     }
 
     private func row(_ title: String, _ icon: String, _ value: String) -> some View {
@@ -72,15 +75,17 @@ struct HomeView: View {
         case .downloading(let what, let p): return "\(what) \(Int(p * 100))%（この画面のまま待ってください）"
         case .verifying: return "確認しています…"
         case .failed(let m): return m
-        default: return "約 0.38 GB。Wi-Fi をおすすめします"
+        default: return "\(settings.engine.size)。Wi-Fi をおすすめします"
         }
     }
 
     private func download() {
         UIApplication.shared.isIdleTimerDisabled = true
         Task {
-            // 失敗の内容は models.state に出る
-            try? await models.ensure(settings.modelVariant)
+            do {
+                try await models.ensure(settings.engine)
+                session.warmUp()
+            } catch { await MainActor.run { models.state = .failed(error.localizedDescription) } }
             UIApplication.shared.isIdleTimerDisabled = false
         }
     }
@@ -138,6 +143,7 @@ private struct DictationCard: View {
             .buttonStyle(.plain)
             .disabled(s.phase == .finishing)
             .accessibilityLabel(listening ? "話し終える" : "話す")
+            .accessibilityValue(ModelManager.shared.isReady(AppSettings.shared.engine) ? (session.preparing ? "準備しています" : "") : "認識モデルがありません")
             .accessibilityIdentifier("talk")
 
             message.multilineTextAlignment(.center).frame(maxWidth: .infinity)
@@ -156,6 +162,7 @@ private struct DictationCard: View {
     }
 
     private var message: Text {
+        if session.preparing, s.phase == .off { return Text("認識モデルを準備しています…（初回は 1〜2 分）").foregroundStyle(.secondary) }
         if let e = s.error { return Text(e).foregroundStyle(.red) }
         switch s.phase {
         case .off: return Text("タップして話す").foregroundStyle(.secondary)
