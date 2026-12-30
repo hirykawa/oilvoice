@@ -132,7 +132,6 @@ final class Updater: ObservableObject {
             try Self.run("/usr/bin/ditto", ["-x", "-k", zip.path, unpacked.path])
             let newApp = unpacked.appendingPathComponent("OilVoice.app")
             try Self.verifyBundle(newApp, version: r.version)
-            _ = try? Self.run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newApp.path])
 
             // 終了を待って入れ替え、起動し直すスクリプト
             let script = tmp.appendingPathComponent("install.sh")
@@ -224,7 +223,7 @@ final class Updater: ObservableObject {
         guard try sha256Hex(of: file) == expected else { throw AppError("ダウンロードしたファイルの SHA-256 が一致しません") }
     }
 
-    /// バンドル ID・版・署名（指定要件）が正しいか
+    /// 現在の署名と同じチームの Developer ID で署名・公証された製品版だけを受け取る。
     nonisolated static func verifyBundle(_ app: URL, version: String) throws {
         guard let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
               info["CFBundleIdentifier"] as? String == bundleID
@@ -232,12 +231,27 @@ final class Updater: ObservableObject {
         guard info["CFBundleShortVersionString"] as? String == version else {
             throw AppError("ダウンロードしたアプリの版が \(version) ではありません")
         }
+        var current: SecCode?
+        var currentStatic: SecStaticCode?
+        var signing: CFDictionary?
+        guard SecCodeCopySelf([], &current) == errSecSuccess, let current,
+              SecCodeCopyStaticCode(current, [], &currentStatic) == errSecSuccess, let currentStatic,
+              SecCodeCopySigningInformation(currentStatic, SecCSFlags(rawValue: kSecCSSigningInformation), &signing) == errSecSuccess,
+              let team = (signing as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String,
+              team.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil
+        else { throw AppError("現在の署名から開発元を確認できません。リリースの DMG から更新してください。") }
+        let requirement = """
+        identifier "\(bundleID)" and anchor apple generic and
+        certificate 1[field.1.2.840.113635.100.6.2.6] exists and
+        certificate leaf[field.1.2.840.113635.100.6.1.13] exists and
+        certificate leaf[subject.OU] = "\(team)" and notarized
+        """
         var code: SecStaticCode?
         var req: SecRequirement?
         guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
-              SecRequirementCreateWithString("identifier \"\(bundleID)\"" as CFString, [], &req) == errSecSuccess,
+              SecRequirementCreateWithString(requirement as CFString, [], &req) == errSecSuccess,
               SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate), req) == errSecSuccess
-        else { throw AppError("ダウンロードしたアプリの署名を確認できませんでした") }
+        else { throw AppError("ダウンロードしたアプリの開発元と Apple の公証を確認できませんでした") }
     }
 
     @discardableResult

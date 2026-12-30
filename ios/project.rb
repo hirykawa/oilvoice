@@ -73,7 +73,7 @@ set.(app, "PRODUCT_BUNDLE_IDENTIFIER" => "$(OILVOICE_BUNDLE_ID)", "PRODUCT_NAME"
           "LD_RUNPATH_SEARCH_PATHS" => ["$(inherited)", "@executable_path/Frameworks"])
 set.(kbd, "PRODUCT_BUNDLE_IDENTIFIER" => "$(OILVOICE_BUNDLE_ID).keyboard", "PRODUCT_NAME" => "OilVoiceKeyboard",
           "INFOPLIST_FILE" => "Keyboard/Info.plist", "GENERATE_INFOPLIST_FILE" => "YES",
-          "INFOPLIST_KEY_CFBundleDisplayName" => "OilVoice", "CODE_SIGN_ENTITLEMENTS" => "OilVoice.entitlements",
+          "INFOPLIST_KEY_CFBundleDisplayName" => "OilVoice", "CODE_SIGN_ENTITLEMENTS" => "Keyboard/Keyboard.entitlements",
           "APPLICATION_EXTENSION_API_ONLY" => "YES", "SKIP_INSTALL" => "YES",
           "LD_RUNPATH_SEARCH_PATHS" => ["$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks"])
 set.(ui, "PRODUCT_BUNDLE_IDENTIFIER" => "$(OILVOICE_BUNDLE_ID).uitests", "GENERATE_INFOPLIST_FILE" => "YES",

@@ -55,24 +55,41 @@ final class KeyboardFlowTests: XCTestCase {
         shot("0-ready")
     }
 
-    /// 空の辞書でも同期を設定でき、JSON の読み込みと別のフォルダ選択画面が開く
-    func testDictionarySyncPicker() {
+    /// 専用シミュレータで、フォルダを選ばず同期を切り替えられる。
+    func testDictionaryCloudToggle() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("実機の同期設定は変更しない")
+        #else
         launchApp()
         app.swipeUp()
         app.staticTexts["辞書"].firstMatch.tap()
-        let sync = app.buttons["iCloud Drive で辞書を同期"]
-        XCTAssertTrue(sync.waitForExistence(timeout: 5))
-        shot("12-dictionary")
-        sync.tap()
-        let choose = app.buttons.matching(NSPredicate(format: "label IN %@", ["開く", "Open", "選択", "Choose"])).firstMatch
-        XCTAssertTrue(choose.waitForExistence(timeout: 10))
-        // ファイルを選ばずフォルダだけで「開く」を押せることを確認する。端末内に同期ファイルは作らない。
-        let browse = app.tabBars.buttons.matching(NSPredicate(format: "label IN %@", ["ブラウズ", "Browse"])).firstMatch
-        if browse.exists { browse.tap() }
-        let local = app.staticTexts.matching(NSPredicate(format: "label IN %@", ["このiPhone内", "On My iPhone"])).firstMatch
-        if local.waitForExistence(timeout: 3) { local.tap() }
-        XCTAssertTrue(choose.wait(for: \.isEnabled, toEqual: true, timeout: 5))
-        shot("13-dictionary-folder")
+        let toggle = app.switches["dictionaryCloudToggle"].switches.firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        let initial = toggle.value as? String
+        let button = app.buttons["今すぐ同期"]
+        if initial == "1" { toggle.tap() }
+        XCTAssertFalse(button.exists)
+        toggle.tap()
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["辞書"].exists)
+        shot("12-dictionary-cloud")
+        app.terminate()
+        launchApp()
+        app.swipeUp()
+        app.staticTexts["辞書"].firstMatch.tap()
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        toggle.tap()
+        XCTAssertTrue(button.waitForNonExistence(timeout: 3))
+        shot("13-dictionary-local")
+        app.terminate()
+        launchApp()
+        app.swipeUp()
+        app.staticTexts["辞書"].firstMatch.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertFalse(button.exists)
+        if initial == "1" { toggle.tap() }
+        #endif
     }
 
     /// ライセンスの一覧と本文が出る
