@@ -1,5 +1,8 @@
+import Foundation
+#if os(macOS)
 import AppKit
 import UniformTypeIdentifiers
+#endif
 
 /// 辞書を JSON で書き出し・読み込みする。Claude や ChatGPT に編集してもらうためのもの。
 enum DictionaryTransfer {
@@ -50,6 +53,7 @@ enum DictionaryTransfer {
         """
     }
 
+    #if os(macOS)
     static func save(_ dict: [DictionaryEntry]) {
         let p = NSSavePanel()
         p.nameFieldStringValue = "oilvoice-dictionary.json"
@@ -67,4 +71,5 @@ enum DictionaryTransfer {
         guard p.runModal() == .OK else { return [] }
         return p.urls
     }
+    #endif
 }

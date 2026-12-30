@@ -12,6 +12,27 @@ final class LiveTranscriber {
         let autoSend: Bool
     }
 
+    /// 認識の進め方の調整。既定は、GPU で認識が一瞬で終わる Mac 版のもの
+    struct Tuning {
+        /// 文の長さがこの秒数を超えていれば、息継ぎでそこまでを確定する。nil なら息継ぎでは確定しない
+        var commitAtPauseAfter: Double?
+        /// 息継ぎがなくても、この秒数を超えたら途中で確定する
+        var maxUnit = 20.0
+        /// 話し終えたとき、最後の息継ぎまで認識済みなら、認識し直さずにそれを使う
+        var reusesLastPause = false
+
+        /// Neural Engine で認識する iPhone 版。1 回の認識が 20 秒の窓に収まる長さで区切る
+        static let neuralEngine = Tuning(commitAtPauseAfter: 10, maxUnit: 18, reusesLastPause: true)
+    }
+
+    private let tuning: Tuning
+    /// 話している途中の認識を打ち切る合図（finish の認識は打ち切らない）
+    private let stop: SpeechEngine.StopSignal?
+    /// fixedText が、ここまでの文全体を認識したものなら、その終わり。違えば 0
+    private var sentenceEnd = 0
+    /// 認識が失敗していれば、その理由（打ち切りは含めない）
+    private(set) var failure: Error?
+
     private let engine: SpeechEngine
     private let recorder: AudioRecorder
     private let settings: AppSettings
@@ -36,7 +57,10 @@ final class LiveTranscriber {
     /// 末尾の認識で言葉が出た、その音声の終わり。VAD が拾えなかった小さな声も、表示に出したなら確定に含める
     private var heardUntil = 0
 
-    init(engine: SpeechEngine, recorder: AudioRecorder, settings: AppSettings, keywords: String, alpha: Double, guardKeywords: Bool) {
+    init(engine: SpeechEngine, recorder: AudioRecorder, settings: AppSettings, keywords: String, alpha: Double, guardKeywords: Bool,
+         tuning: Tuning = Tuning(), stop: SpeechEngine.StopSignal? = nil) {
+        self.tuning = tuning
+        self.stop = stop
         self.engine = engine
         self.recorder = recorder
         self.settings = settings
@@ -87,17 +111,34 @@ final class LiveTranscriber {
         func recognize(_ from: Int, _ to: Int) -> String {
             guard to - from > minAudio else { return "" }
             let audio = recorder.slice(from, to)
-            guard let t = try? audio.withUnsafeBufferPointer({ try engine.transcribeOnQueue($0, keywords: keywords, alpha: alpha, guardKeywords: guardKeywords) }) else { return "" }
-            return TextFormatter.clean(t, settings: settings)
+            do {
+                let t = try audio.withUnsafeBufferPointer { try engine.transcribeOnQueue($0, keywords: keywords, alpha: alpha, guardKeywords: guardKeywords, stop: final ? nil : stop) }
+                return TextFormatter.clean(t, settings: settings)
+            } catch {
+                if !(error is CancellationError) {
+                    if failure == nil { DebugLog.log("recognition failed: \(error)") }
+                    failure = error
+                }
+                return ""
+            }
         }
+        /// 途中の認識が打ち切られたか。このときの結果は使わず、finish に任せる
+        func stopped() -> Bool { !final && stop?.isFired == true }
 
         /// committedEnd 〜 end を丸ごと認識し直して確定する（長くなったときと、最後だけ）
         func commit(until end: Int, why: String) {
             let c = recognize(committedEnd, end)
+            if stopped() { return }
+            settle(c, until: end, why: why)
+        }
+
+        /// committedEnd 〜 end の文字を c に決める
+        func settle(_ c: String, until end: Int, why: String) {
             if !c.isEmpty { committedParts.append(c) }
             DebugLog.log(String(format: "commit %.1f-%.1fs (%@): ", seconds(committedEnd), seconds(end), why) + DebugLog.userText(c))
             committedEnd = end
             chunkEnd = end
+            sentenceEnd = 0
             fixedText = ""
             tailText = ""
             lastPartialAt = 0
@@ -106,11 +147,21 @@ final class LiveTranscriber {
 
         /// committedEnd 〜 end の文全体を認識し直して表示を更新する（確定はしない）
         func refreshSentence(until end: Int, log: String) {
-            fixedText = recognize(committedEnd, end)
+            let t = recognize(committedEnd, end)
+            if stopped() { return }
+            fixedText = t
+            sentenceEnd = end
             chunkEnd = end
             tailText = ""
             lastPartialAt = n
             DebugLog.log(log + DebugLog.userText(fixedText))
+        }
+
+        /// 息継ぎまで認識し終えた文が十分に長ければ、そのまま確定する
+        func settleAtPause() {
+            guard let min = tuning.commitAtPauseAfter, !stopped(), !fixedText.isEmpty,
+                  seconds(sentenceEnd - committedEnd) >= min else { return }
+            settle(fixedText, until: sentenceEnd, why: "pause")
         }
 
         // 息継ぎ（VAD の区間の終わり）は確定には使わず、区切り候補と「声がしていた位置」として覚える
@@ -141,12 +192,15 @@ final class LiveTranscriber {
             if voiceEnd > committedEnd { end = min(n, voiceEnd) }
             else if committedParts.isEmpty { end = n }   // VAD が一度も声を拾わなかったときの保険
             else { end = committedEnd }
-            if end > committedEnd { commit(until: end, why: "final") }
+            let spoken = max(lastVoice, heardUntil)
+            if tuning.reusesLastPause, sentenceEnd > committedEnd, !fixedText.isEmpty, spoken <= sentenceEnd + sr / 20 {
+                settle(fixedText, until: end, why: "final, already recognized")
+            } else if end > committedEnd { commit(until: end, why: "final") }
         } else {
-            // 20 秒を超えたら、手前の息継ぎ（なければいちばん静かな瞬間）までを確定する
-            if n - committedEnd > sr * 20 {
+            // 長くなりすぎたら（maxUnit 秒）、手前の息継ぎ（なければいちばん静かな瞬間）までを確定する
+            if n - committedEnd > sample(tuning.maxUnit) {
                 let cut = pauses.last(where: { $0 - committedEnd >= sr * 5 && $0 < n - sr / 2 })
-                    ?? quietestPoint(from: committedEnd + sr * 10, to: n - sr)
+                    ?? quietestPoint(from: committedEnd + sample(tuning.maxUnit / 2), to: n - sr)
                 commit(until: cut, why: "long")
             }
             if let b = ending, b != earlyPause?.end, b - committedEnd > minAudio {
@@ -157,16 +211,22 @@ final class LiveTranscriber {
                 // 声が止んだ時点で認識し直したのと同じ区間が決まった。もう一度は認識しない
                 DebugLog.log(String(format: "region matches the early pause, %.0f ms later", seconds(n - early.heard) * 1000))
                 earlyPause = nil
+                settleAtPause()
             } else if breathedAt != nil, n - committedEnd > minAudio {
                 earlyPause = nil
                 refreshSentence(until: n, log: "pause: ")
+                settleAtPause()
             } else if n - chunkEnd > sr * 3 {
                 // 末尾が 3 秒を超えたら、静かな瞬間で区切り、頭からそこまでをまとめて認識して固定
                 let cut = quietestPoint(from: chunkEnd + sr * 2, to: n - sr * 3 / 10)
-                fixedText = stripPeriod(recognize(committedEnd, cut))
-                chunkEnd = cut
-                lastPartialAt = 0
-                DebugLog.log("fixed: " + DebugLog.userText(fixedText))
+                let t = recognize(committedEnd, cut)
+                if !stopped() {
+                    fixedText = stripPeriod(t)
+                    sentenceEnd = 0
+                    chunkEnd = cut
+                    lastPartialAt = 0
+                    DebugLog.log("fixed: " + DebugLog.userText(fixedText))
+                }
             }
             // 末尾だけを認識し直す（声が止んでいる間は、無音を認識しない）
             if ending != nil {

@@ -63,4 +63,12 @@ extension Array where Element == DictionaryEntry {
         }
         return out
     }
+
+    /// Haas のカスタム語彙（`表記=読み,読み` を1行ずつ）
+    var keywordsString: String {
+        filter { $0.boost && !$0.written.isEmpty }.map { e in
+            let r = e.readingList
+            return r.isEmpty ? e.written : "\(e.written)=\(r.joined(separator: ","))"
+        }.joined(separator: "\n")
+    }
 }

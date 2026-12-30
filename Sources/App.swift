@@ -82,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         prepareModel()
-        if !testMode { MainActor.assumeIsolated { Updater.shared.start(); UsagePing.shared.start() } }
+        if !testMode { MainActor.assumeIsolated { Updater.shared.start(); UsagePing.shared.start(); DictionarySync.shared.refresh() } }
         if AppInfo.openSettingsTab != nil { openSettings() }
     }
 

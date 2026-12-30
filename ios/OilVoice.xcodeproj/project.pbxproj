@@ -1,0 +1,728 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		00939E94C286164776145B8B /* DictionaryMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F1554F9511DF4D625979509 /* DictionaryMatcher.swift */; };
+		05C70C4C314722EE8DD674D9 /* Measurement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B541AACB813053D3835D06 /* Measurement.swift */; };
+		05F2C56F58A7D1B8EAAAF0A5 /* AppInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = C15F445138107DB53C261202 /* AppInfo.swift */; };
+		08B81E1FB9F73B3EF3836445 /* DictionaryTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B69E87516ECFE6AAD38E45BD /* DictionaryTransfer.swift */; };
+		09D99210179541F55D344BB2 /* TextFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EA6F664DF5AF3B868D6F793 /* TextFormatter.swift */; };
+		0C30F677CFC4E371517C04EB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A739ED09DD0EB2BE25F2F3DA /* PrivacyInfo.xcprivacy */; };
+		171FB829C8E5939273CE492F /* Common.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35AD921E1A167263B8FDC124 /* Common.swift */; };
+		20D8A54072684B81BE23C5C2 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6ECDC1EA01CF6841D66D6B8 /* SettingsView.swift */; };
+		2423D0D9FF12BA91247AD875 /* CoreMLModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50DD3F44B48A5D988B84BB34 /* CoreMLModel.swift */; };
+		246B06223C8D8980B4854368 /* Licenses.swift in Sources */ = {isa = PBXBuildFile; fileRef = D381A8D1B4E920AB566E3859 /* Licenses.swift */; };
+		3652E729B92BF8EF9DD5564E /* RecognitionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8F319BEF3917C0A97370D11 /* RecognitionModel.swift */; };
+		3CD3DB1A58D931156AAEDD22 /* KeyboardFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7699AF7A968BA700332BCE8 /* KeyboardFlowTests.swift */; };
+		4D98F73C05220BFB558F5879 /* Dictionary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EF6100B78AE7E2AD6E76926 /* Dictionary.swift */; };
+		5220D3A550A1B66B3203AE3A /* LICENSES in Resources */ = {isa = PBXBuildFile; fileRef = 742D43F25C1302809629D609 /* LICENSES */; };
+		52689224F044E3483A9A37B9 /* RecognitionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8F319BEF3917C0A97370D11 /* RecognitionModel.swift */; };
+		5DB8959EC21846562620E5FD /* DictionaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3072280DEA323515B4426EAF /* DictionaryView.swift */; };
+		67FD303641CC622F31B7E1F8 /* DictionaryTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B69E87516ECFE6AAD38E45BD /* DictionaryTransfer.swift */; };
+		6D45B025182BE6734BD90666 /* Common.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35AD921E1A167263B8FDC124 /* Common.swift */; };
+		7340692295809B14D1D39A8B /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8048DDC94C98C5C94FB9DF5 /* HomeView.swift */; };
+		759A3969D7CFECB01B754BEF /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B9FD2C6AE36482BAF20A9B1 /* Theme.swift */; };
+		76D33DF51513287221B5EA26 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19A581AB3237850F4FF5A63 /* AppSettings.swift */; };
+		7E6BF5D94AE209F5921BDB0E /* WebMicrophone.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0DB108EC08941763982624D /* WebMicrophone.swift */; };
+		8A4AD7E0A24B0375936D6C6C /* OilVoiceApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E7F4A4FCCFD69F00A8B37E4 /* OilVoiceApp.swift */; };
+		8BEB950A0FDF42B72662BDBA /* HaasCoreML in Frameworks */ = {isa = PBXBuildFile; productRef = 0CC646CBDFF3CFF4246F0D99 /* HaasCoreML */; };
+		A82E4778AE28F12FD4922AD3 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41A4990B6563C74C8E26C2C1 /* KeyboardViewController.swift */; };
+		AB70107305AF7836594C6C95 /* Dictionary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EF6100B78AE7E2AD6E76926 /* Dictionary.swift */; };
+		B29A95AC83239A06368DA2D3 /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = 694324C212930B7D9FF379E4 /* Link.swift */; };
+		B43D9D91AAEE79E07774FAF8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97378E49C996FB510A150ED2 /* Assets.xcassets */; };
+		BA52844FE9560EB670185A5E /* ModelManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC3F18A08A60683D795E0EAA /* ModelManager.swift */; };
+		CF5F1EB7F281DB476725B863 /* KeyboardDictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A795CCDF1705C5CB8C7C8458 /* KeyboardDictation.swift */; };
+		D43327B02132DD6C7D767CFA /* KeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56F274F3B9010484E9506333 /* KeyboardView.swift */; };
+		D6950B3B652B22B18969742A /* OilVoiceKeyboard.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E00980F60F410FB4C55D559E /* OilVoiceKeyboard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		DAFD9217991A804047BC439F /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = 694324C212930B7D9FF379E4 /* Link.swift */; };
+		F27AF565967B25D8259C7326 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A739ED09DD0EB2BE25F2F3DA /* PrivacyInfo.xcprivacy */; };
+		F4A870AC3C25FCF09C88E689 /* DictionarySync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48BE2C6DD11270D257D64241 /* DictionarySync.swift */; };
+		FCC7514F4AD29E9574C1CF53 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B9FD2C6AE36482BAF20A9B1 /* Theme.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		8625FCD496948A31098F4135 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 8D388073A1F97F9E10699B21 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 97C56D675675512E425D1160;
+			remoteInfo = OilVoice;
+		};
+		DB686FA80738ECC877047779 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 8D388073A1F97F9E10699B21 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A1495321DFE5AAB5335D3C45;
+			remoteInfo = OilVoiceKeyboard;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		479177182E80151A764DA6E3 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				D6950B3B652B22B18969742A /* OilVoiceKeyboard.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		0B272442408BD972DD1CE6FA /* OilVoiceUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OilVoiceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		0EF6100B78AE7E2AD6E76926 /* Dictionary.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Dictionary.swift; sourceTree = "<group>"; };
+		3072280DEA323515B4426EAF /* DictionaryView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DictionaryView.swift; sourceTree = "<group>"; };
+		35AD921E1A167263B8FDC124 /* Common.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Common.swift; sourceTree = "<group>"; };
+		41A4990B6563C74C8E26C2C1 /* KeyboardViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KeyboardViewController.swift; sourceTree = "<group>"; };
+		48287C406EC0E6D6BB715CC5 /* Config.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
+		48BE2C6DD11270D257D64241 /* DictionarySync.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DictionarySync.swift; sourceTree = "<group>"; };
+		50DD3F44B48A5D988B84BB34 /* CoreMLModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CoreMLModel.swift; sourceTree = "<group>"; };
+		56F274F3B9010484E9506333 /* KeyboardView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KeyboardView.swift; sourceTree = "<group>"; };
+		62B541AACB813053D3835D06 /* Measurement.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Measurement.swift; sourceTree = "<group>"; };
+		694324C212930B7D9FF379E4 /* Link.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Link.swift; sourceTree = "<group>"; };
+		6E7F4A4FCCFD69F00A8B37E4 /* OilVoiceApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OilVoiceApp.swift; sourceTree = "<group>"; };
+		6F1554F9511DF4D625979509 /* DictionaryMatcher.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DictionaryMatcher.swift; sourceTree = "<group>"; };
+		742D43F25C1302809629D609 /* LICENSES */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; name = LICENSES; path = ../LICENSES; sourceTree = "<group>"; };
+		8B9FD2C6AE36482BAF20A9B1 /* Theme.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		97378E49C996FB510A150ED2 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		9EA6F664DF5AF3B868D6F793 /* TextFormatter.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TextFormatter.swift; sourceTree = "<group>"; };
+		A739ED09DD0EB2BE25F2F3DA /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		A7699AF7A968BA700332BCE8 /* KeyboardFlowTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KeyboardFlowTests.swift; sourceTree = "<group>"; };
+		A795CCDF1705C5CB8C7C8458 /* KeyboardDictation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KeyboardDictation.swift; sourceTree = "<group>"; };
+		B69E87516ECFE6AAD38E45BD /* DictionaryTransfer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DictionaryTransfer.swift; sourceTree = "<group>"; };
+		B8048DDC94C98C5C94FB9DF5 /* HomeView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		B94FEC7A705BEAFD744E64A6 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		C15F445138107DB53C261202 /* AppInfo.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppInfo.swift; sourceTree = "<group>"; };
+		D381A8D1B4E920AB566E3859 /* Licenses.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Licenses.swift; sourceTree = "<group>"; };
+		D8F319BEF3917C0A97370D11 /* RecognitionModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecognitionModel.swift; sourceTree = "<group>"; };
+		E00980F60F410FB4C55D559E /* OilVoiceKeyboard.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OilVoiceKeyboard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		E0DB108EC08941763982624D /* WebMicrophone.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WebMicrophone.swift; sourceTree = "<group>"; };
+		E19A581AB3237850F4FF5A63 /* AppSettings.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
+		E995C3821DCC9F9288AE92A4 /* OilVoice.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OilVoice.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		EC3F18A08A60683D795E0EAA /* ModelManager.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ModelManager.swift; sourceTree = "<group>"; };
+		F6ECDC1EA01CF6841D66D6B8 /* SettingsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		B5A38E75A5C46CA07FE92E7F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C67E9EAEF9942D9E322440CB /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C8AB95265D5AA5D59D24087F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8BEB950A0FDF42B72662BDBA /* HaasCoreML in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		414C1F772304DE3D296B569F = {
+			isa = PBXGroup;
+			children = (
+				A105FB1D0547F827781D7773 /* Products */,
+				F9755B1A62D3390CB685041F /* Frameworks */,
+				48287C406EC0E6D6BB715CC5 /* Config.xcconfig */,
+				FD5258F8F229EC163D9278BD /* App */,
+				5D2991642C80D94A228784F9 /* Shared */,
+				E76E365FCFA658D26C9C6ADB /* Keyboard */,
+				CD7931424109A985F301F145 /* UITests */,
+				BB2B0A71A12D6874867F10B8 /* Core（Mac 版と共有） */,
+				742D43F25C1302809629D609 /* LICENSES */,
+			);
+			sourceTree = "<group>";
+		};
+		46ED643A0F6F7AC530305396 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				B94FEC7A705BEAFD744E64A6 /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		5D2991642C80D94A228784F9 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				694324C212930B7D9FF379E4 /* Link.swift */,
+				8B9FD2C6AE36482BAF20A9B1 /* Theme.swift */,
+				A739ED09DD0EB2BE25F2F3DA /* PrivacyInfo.xcprivacy */,
+			);
+			name = Shared;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		A105FB1D0547F827781D7773 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				E995C3821DCC9F9288AE92A4 /* OilVoice.app */,
+				E00980F60F410FB4C55D559E /* OilVoiceKeyboard.appex */,
+				0B272442408BD972DD1CE6FA /* OilVoiceUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		BB2B0A71A12D6874867F10B8 /* Core（Mac 版と共有） */ = {
+			isa = PBXGroup;
+			children = (
+				35AD921E1A167263B8FDC124 /* Common.swift */,
+				0EF6100B78AE7E2AD6E76926 /* Dictionary.swift */,
+				48BE2C6DD11270D257D64241 /* DictionarySync.swift */,
+				B69E87516ECFE6AAD38E45BD /* DictionaryTransfer.swift */,
+				EC3F18A08A60683D795E0EAA /* ModelManager.swift */,
+				D8F319BEF3917C0A97370D11 /* RecognitionModel.swift */,
+				6F1554F9511DF4D625979509 /* DictionaryMatcher.swift */,
+				9EA6F664DF5AF3B868D6F793 /* TextFormatter.swift */,
+			);
+			name = "Core（Mac 版と共有）";
+			path = ../Sources;
+			sourceTree = "<group>";
+		};
+		CD7931424109A985F301F145 /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				A7699AF7A968BA700332BCE8 /* KeyboardFlowTests.swift */,
+			);
+			name = UITests;
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		E76E365FCFA658D26C9C6ADB /* Keyboard */ = {
+			isa = PBXGroup;
+			children = (
+				A795CCDF1705C5CB8C7C8458 /* KeyboardDictation.swift */,
+				56F274F3B9010484E9506333 /* KeyboardView.swift */,
+				41A4990B6563C74C8E26C2C1 /* KeyboardViewController.swift */,
+				E0DB108EC08941763982624D /* WebMicrophone.swift */,
+			);
+			name = Keyboard;
+			path = Keyboard;
+			sourceTree = "<group>";
+		};
+		F9755B1A62D3390CB685041F /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				46ED643A0F6F7AC530305396 /* iOS */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		FD5258F8F229EC163D9278BD /* App */ = {
+			isa = PBXGroup;
+			children = (
+				C15F445138107DB53C261202 /* AppInfo.swift */,
+				E19A581AB3237850F4FF5A63 /* AppSettings.swift */,
+				50DD3F44B48A5D988B84BB34 /* CoreMLModel.swift */,
+				3072280DEA323515B4426EAF /* DictionaryView.swift */,
+				B8048DDC94C98C5C94FB9DF5 /* HomeView.swift */,
+				D381A8D1B4E920AB566E3859 /* Licenses.swift */,
+				62B541AACB813053D3835D06 /* Measurement.swift */,
+				6E7F4A4FCCFD69F00A8B37E4 /* OilVoiceApp.swift */,
+				F6ECDC1EA01CF6841D66D6B8 /* SettingsView.swift */,
+				97378E49C996FB510A150ED2 /* Assets.xcassets */,
+			);
+			name = App;
+			path = App;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		97C56D675675512E425D1160 /* OilVoice */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BBF4699DC08933DEE91AC096 /* Build configuration list for PBXNativeTarget "OilVoice" */;
+			buildPhases = (
+				EA37036BA8940717C5252679 /* Sources */,
+				C67E9EAEF9942D9E322440CB /* Frameworks */,
+				FC3FFE865EF6BA1A29EA13CC /* Resources */,
+				479177182E80151A764DA6E3 /* Embed App Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5AE39B111C26AB30F09E5005 /* PBXTargetDependency */,
+			);
+			name = OilVoice;
+			productName = OilVoice;
+			productReference = E995C3821DCC9F9288AE92A4 /* OilVoice.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A1495321DFE5AAB5335D3C45 /* OilVoiceKeyboard */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = ADEF719BDA88474E64CCCA1A /* Build configuration list for PBXNativeTarget "OilVoiceKeyboard" */;
+			buildPhases = (
+				39BA4B960E6985EB0544CEB4 /* Sources */,
+				C8AB95265D5AA5D59D24087F /* Frameworks */,
+				704BC0306140176C1B0F4A5F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = OilVoiceKeyboard;
+			packageProductDependencies = (
+				0CC646CBDFF3CFF4246F0D99 /* HaasCoreML */,
+			);
+			productName = OilVoiceKeyboard;
+			productReference = E00980F60F410FB4C55D559E /* OilVoiceKeyboard.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		B2DFCB04CD1ACE211FE5FD6A /* OilVoiceUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F7B3D7098734B888BC2AD8FF /* Build configuration list for PBXNativeTarget "OilVoiceUITests" */;
+			buildPhases = (
+				170AB6D1A7B30F2942E561B2 /* Sources */,
+				B5A38E75A5C46CA07FE92E7F /* Frameworks */,
+				82255A39F5E4F38EB91541A9 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B9F549EE9609371F5C9B6261 /* PBXTargetDependency */,
+			);
+			name = OilVoiceUITests;
+			productName = OilVoiceUITests;
+			productReference = 0B272442408BD972DD1CE6FA /* OilVoiceUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		8D388073A1F97F9E10699B21 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					B2DFCB04CD1ACE211FE5FD6A = {
+						TestTargetID = 97C56D675675512E425D1160;
+					};
+				};
+			};
+			buildConfigurationList = 59539AD43B465C98201C4B83 /* Build configuration list for PBXProject "OilVoice" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = ja;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				ja,
+				Base,
+			);
+			mainGroup = 414C1F772304DE3D296B569F;
+			minimizedProjectReferenceProxies = 0;
+			packageReferences = (
+				2302B7891BE093E5067D897A /* XCLocalSwiftPackageReference "swift" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A105FB1D0547F827781D7773 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				97C56D675675512E425D1160 /* OilVoice */,
+				A1495321DFE5AAB5335D3C45 /* OilVoiceKeyboard */,
+				B2DFCB04CD1ACE211FE5FD6A /* OilVoiceUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		704BC0306140176C1B0F4A5F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0C30F677CFC4E371517C04EB /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		82255A39F5E4F38EB91541A9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FC3FFE865EF6BA1A29EA13CC /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F27AF565967B25D8259C7326 /* PrivacyInfo.xcprivacy in Resources */,
+				B43D9D91AAEE79E07774FAF8 /* Assets.xcassets in Resources */,
+				5220D3A550A1B66B3203AE3A /* LICENSES in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		170AB6D1A7B30F2942E561B2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3CD3DB1A58D931156AAEDD22 /* KeyboardFlowTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		39BA4B960E6985EB0544CEB4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CF5F1EB7F281DB476725B863 /* KeyboardDictation.swift in Sources */,
+				D43327B02132DD6C7D767CFA /* KeyboardView.swift in Sources */,
+				A82E4778AE28F12FD4922AD3 /* KeyboardViewController.swift in Sources */,
+				7E6BF5D94AE209F5921BDB0E /* WebMicrophone.swift in Sources */,
+				DAFD9217991A804047BC439F /* Link.swift in Sources */,
+				759A3969D7CFECB01B754BEF /* Theme.swift in Sources */,
+				6D45B025182BE6734BD90666 /* Common.swift in Sources */,
+				AB70107305AF7836594C6C95 /* Dictionary.swift in Sources */,
+				00939E94C286164776145B8B /* DictionaryMatcher.swift in Sources */,
+				67FD303641CC622F31B7E1F8 /* DictionaryTransfer.swift in Sources */,
+				52689224F044E3483A9A37B9 /* RecognitionModel.swift in Sources */,
+				09D99210179541F55D344BB2 /* TextFormatter.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EA37036BA8940717C5252679 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				05F2C56F58A7D1B8EAAAF0A5 /* AppInfo.swift in Sources */,
+				76D33DF51513287221B5EA26 /* AppSettings.swift in Sources */,
+				2423D0D9FF12BA91247AD875 /* CoreMLModel.swift in Sources */,
+				5DB8959EC21846562620E5FD /* DictionaryView.swift in Sources */,
+				7340692295809B14D1D39A8B /* HomeView.swift in Sources */,
+				246B06223C8D8980B4854368 /* Licenses.swift in Sources */,
+				05C70C4C314722EE8DD674D9 /* Measurement.swift in Sources */,
+				8A4AD7E0A24B0375936D6C6C /* OilVoiceApp.swift in Sources */,
+				20D8A54072684B81BE23C5C2 /* SettingsView.swift in Sources */,
+				B29A95AC83239A06368DA2D3 /* Link.swift in Sources */,
+				FCC7514F4AD29E9574C1CF53 /* Theme.swift in Sources */,
+				171FB829C8E5939273CE492F /* Common.swift in Sources */,
+				4D98F73C05220BFB558F5879 /* Dictionary.swift in Sources */,
+				F4A870AC3C25FCF09C88E689 /* DictionarySync.swift in Sources */,
+				08B81E1FB9F73B3EF3836445 /* DictionaryTransfer.swift in Sources */,
+				BA52844FE9560EB670185A5E /* ModelManager.swift in Sources */,
+				3652E729B92BF8EF9DD5564E /* RecognitionModel.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		5AE39B111C26AB30F09E5005 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = OilVoiceKeyboard;
+			target = A1495321DFE5AAB5335D3C45 /* OilVoiceKeyboard */;
+			targetProxy = DB686FA80738ECC877047779 /* PBXContainerItemProxy */;
+		};
+		B9F549EE9609371F5C9B6261 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = OilVoice;
+			target = 97C56D675675512E425D1160 /* OilVoice */;
+			targetProxy = 8625FCD496948A31098F4135 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0CB3FD39F5C37978C1FFD3BE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = OilVoice.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Keyboard/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = OilVoice;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OILVOICE_BUNDLE_ID).keyboard";
+				PRODUCT_NAME = OilVoiceKeyboard;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		10C651195E4F9EA43DEF9A8C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 48287C406EC0E6D6BB715CC5 /* Config.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 15;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_LANGUAGE = ja;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.9.2;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		415704276506C1FC89A3338D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = OilVoice.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Keyboard/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = OilVoice;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OILVOICE_BUNDLE_ID).keyboard";
+				PRODUCT_NAME = OilVoiceKeyboard;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		4AE5E4138D10D9B0E577AF1B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OILVOICE_BUNDLE_ID).uitests";
+				SDKROOT = iphoneos;
+				TEST_TARGET_NAME = OilVoice;
+			};
+			name = Debug;
+		};
+		7232D63A75F06B2D0BAC274D /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 48287C406EC0E6D6BB715CC5 /* Config.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 15;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_LANGUAGE = ja;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.9.2;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		ADCB327EE40E8B0587CF4620 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = OilVoice.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = App/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = OilVoice;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OILVOICE_BUNDLE_ID)";
+				PRODUCT_NAME = OilVoice;
+				SDKROOT = iphoneos;
+			};
+			name = Debug;
+		};
+		BCFA1979BDC95FCAE3F21337 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OILVOICE_BUNDLE_ID).uitests";
+				SDKROOT = iphoneos;
+				TEST_TARGET_NAME = OilVoice;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		E5269C8D7E045EE65CD14FBB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = OilVoice.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = App/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = OilVoice;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(OILVOICE_BUNDLE_ID)";
+				PRODUCT_NAME = OilVoice;
+				SDKROOT = iphoneos;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		59539AD43B465C98201C4B83 /* Build configuration list for PBXProject "OilVoice" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				10C651195E4F9EA43DEF9A8C /* Debug */,
+				7232D63A75F06B2D0BAC274D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		ADEF719BDA88474E64CCCA1A /* Build configuration list for PBXNativeTarget "OilVoiceKeyboard" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				415704276506C1FC89A3338D /* Release */,
+				0CB3FD39F5C37978C1FFD3BE /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		BBF4699DC08933DEE91AC096 /* Build configuration list for PBXNativeTarget "OilVoice" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E5269C8D7E045EE65CD14FBB /* Release */,
+				ADCB327EE40E8B0587CF4620 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F7B3D7098734B888BC2AD8FF /* Build configuration list for PBXNativeTarget "OilVoiceUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BCFA1979BDC95FCAE3F21337 /* Release */,
+				4AE5E4138D10D9B0E577AF1B /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		2302B7891BE093E5067D897A /* XCLocalSwiftPackageReference "swift" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../vendor/Haas-ASR/ondevice/coreml/swift";
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0CC646CBDFF3CFF4246F0D99 /* HaasCoreML */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HaasCoreML;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 8D388073A1F97F9E10699B21 /* Project object */;
+}
