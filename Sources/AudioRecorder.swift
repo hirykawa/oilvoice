@@ -20,6 +20,8 @@ final class AudioRecorder: @unchecked Sendable {
     private(set) var isRunning = false
     /// マイク（AVAudioEngine）が動いているか
     private var engineRunning = false
+    /// いまの engine を開いたときのマイクのサンプルレート
+    private var tapSampleRate: Double = 0
     /// 直近の音量（0〜1）。ゲージ表示用。
     private(set) var level: Float = 0
     private var convertFailures = 0
@@ -55,8 +57,16 @@ final class AudioRecorder: @unchecked Sendable {
 
     private func startEngine() throws {
         guard !engineRunning else { return }
-        engine = AVAudioEngine()
-        let input = engine.inputNode
+        try openEngine()
+    }
+
+    /// 新しい engine を作ってマイクを開き、いまの engine と入れ替える。
+    /// 前の engine は、新しいほうが動き出してから閉じる（開き直しのとき。下の restartEngine を参照）。
+    private func openEngine() throws {
+        let old = engineRunning ? engine : nil
+        let oldObserver = configObserver
+        let next = AVAudioEngine()
+        let input = next.inputNode
         let voiceProcessing = AppSettings.shared.voiceProcessing
         if voiceProcessing {
             // Apple の音声処理（雑音・エコー除去）。形式が変わるので、形式を読む前に入れる
@@ -72,28 +82,54 @@ final class AudioRecorder: @unchecked Sendable {
         guard format.sampleRate > 0, format.channelCount > 0 else {
             throw AppError("マイクが見つかりません")
         }
-        converter = AVAudioConverter(from: format, to: target)
+        let conv = AVAudioConverter(from: format, to: target)
         // 音声処理を入れると多チャンネルになることがあるので、先頭のチャンネルだけでなく混ぜて 1 チャンネルにする
-        if voiceProcessing { converter?.downmix = true }
+        if voiceProcessing { conv?.downmix = true }
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            self?.handle(buffer)
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self, weak next] buffer, _ in
+            // 入れ替えたあとに前の engine から届いた音は捨てる
+            guard let self, let next, self.engine === next else { return }
+            self.handle(buffer)
         }
-        engine.prepare()
-        try engine.start()
+        next.prepare()
+        try next.start()
+        // ここから新しい engine の音を受ける
+        converter = conv
+        engine = next
+        tapSampleRate = format.sampleRate
         engineRunning = true
+        if let o = oldObserver { NotificationCenter.default.removeObserver(o) }
+        if let old {
+            old.inputNode.removeTap(onBus: 0)
+            old.stop()
+        }
         // 録音中にマイクが切り替わると engine が止まるので、新しいマイクで開き直す
         configObserver = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-        ) { [weak self] _ in self?.micQueue.async { self?.restartEngine() } }
+            forName: .AVAudioEngineConfigurationChange, object: next, queue: nil
+        ) { [weak self, weak next] _ in self?.micQueue.async { if let next { self?.restartEngine(next) } } }
         DebugLog.log("recorder: engine started, input \(format.sampleRate) Hz \(format.channelCount) ch, voice processing \(voiceProcessing), device \(AVCaptureDevice.default(for: .audio)?.localizedName ?? "?")")
     }
 
-    private func restartEngine() {
-        guard engineRunning, isRunning else { return }
-        DebugLog.log("recorder: input device changed, reopening")
-        stopEngine()
-        do { try startEngine() } catch { DebugLog.log("recorder: reopen failed: \(error.localizedDescription)") }
+    /// マイクの構成が変わった知らせを受けたとき。
+    /// Bluetooth ヘッドセットは、マイクを開くと通話モード（16 kHz など）に切り替わり、そのとき知らせが来る。
+    /// ここでマイクを閉じてから開き直すと、閉じた瞬間にヘッドセットが元のモードへ戻り、開くとまた切り替わって
+    /// 知らせが来る…を繰り返して、いつまでも音が届かない。そこで、
+    /// - engine が動いたままで形式も変わっていなければ、何もしない
+    /// - 開き直すときは、前の engine を閉じる前に新しい engine を開く（マイクを手放さない）
+    private func restartEngine(_ source: AVAudioEngine) {
+        guard engineRunning, isRunning, source === engine else { return }
+        let hw = engine.inputNode.inputFormat(forBus: 0).sampleRate
+        if engine.isRunning, hw == tapSampleRate {
+            DebugLog.log("recorder: configuration change ignored (still running, \(hw) Hz)")
+            return
+        }
+        DebugLog.log("recorder: input device changed (\(tapSampleRate) → \(hw) Hz, running \(engine.isRunning)), reopening")
+        do {
+            try openEngine()
+        } catch {
+            DebugLog.log("recorder: reopen failed: \(error.localizedDescription)")
+            stopEngine()
+        }
     }
 
     private func stopEngine() {
