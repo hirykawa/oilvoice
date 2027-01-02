@@ -58,9 +58,16 @@ private struct SpeedView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(String(format: "%.1f 秒話して、待ち %.2f 秒", r.audio, r.wait)).monospacedDigit()
                     if let k = r.keyboard {
-                        let model = k.reused ? "モデル再利用" : String(format: "モデル準備 %.2f 秒", k.load)
+                        let model = k.reused ? "モデル再利用" :
+                            String(format: k.prewarmed == true ? "先読み・開始後の準備 %.2f 秒" : "モデル準備 %.2f 秒", k.load)
                         let first = k.firstText.map { String(format: "・途中表示 %.2f 秒", $0) } ?? "・途中表示なし"
                         Text(model + first).font(.footnote).monospacedDigit()
+                        if let read = k.modelRead, let prepare = k.encoderPreparation {
+                            let details = String(format: "読込 %.2f 秒・初期化 %.2f 秒", read, prepare)
+                            let decision = k.speedProbe.map { String(format: "・速度判定 %.3f 秒", $0) }
+                                ?? (k.savedDecision == true ? "・保存した判定を使用" : "")
+                            Text(details + decision).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                        }
                         if let streaming = k.streaming {
                             Text(streaming ? "ストリーミング" : "区間ごとに認識").font(.footnote)
                         }

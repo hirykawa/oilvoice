@@ -52,6 +52,12 @@ struct KeyboardSpeed: Codable {
     var wait = 0.0
     var load = 0.0
     var reused = false
+    // 旧版の記録も読めるように追加項目は省略可能にする。
+    var prewarmed: Bool?
+    var modelRead: Double?
+    var encoderPreparation: Double?
+    var speedProbe: Double?
+    var savedDecision: Bool?
     var streaming: Bool?
     var focused: Bool?
     var firstText: Double?

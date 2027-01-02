@@ -32,7 +32,12 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillAppear(animated)
         model.hasFullAccess = hasFullAccess
         model.needsGlobe = needsInputModeSwitchKey
-        if hasFullAccess { Link.defaults?.set(true, forKey: Link.fullAccessKey) }
+        if hasFullAccess {
+            Link.defaults?.set(true, forKey: Link.fullAccessKey)
+            KeyboardDictation.prewarm()
+        } else {
+            KeyboardDictation.releaseModel()
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {

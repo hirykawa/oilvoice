@@ -32,6 +32,7 @@
 		7DA4464C5EEEBB70CD583664 /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = E605EAAAA8266E5A5EBAFA71 /* Link.swift */; };
 		81AEEE2F73745792725DE0BD /* AppInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 185913220C8A4D561B711330 /* AppInfo.swift */; };
 		81E83C2C2778BBCFBB03B80D /* KeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCDEC9D8BB47A87CA6DB9E44 /* KeyboardView.swift */; };
+		9477A2D1FA1DCAFAEA8AB384 /* StreamDecision.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29641881FB36410D08DC9D8F /* StreamDecision.swift */; };
 		9864F61FD631CDA320275914 /* OilVoiceApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 783B3661CB3BA3B8679114C8 /* OilVoiceApp.swift */; };
 		AAFD8817A45CE26DDB43C6A7 /* WebMicrophone.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FF4FFD85118D67456A53D71 /* WebMicrophone.swift */; };
 		B286EDE62B805703D4C08AA0 /* KeyboardFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ED40A203DCACA8946AAA866 /* KeyboardFlowTests.swift */; };
@@ -92,6 +93,7 @@
 		105A48BD6D7650357C40CE6A /* SettingsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		1672924BD55CBECA887EBC8E /* MemoView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MemoView.swift; sourceTree = "<group>"; };
 		185913220C8A4D561B711330 /* AppInfo.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppInfo.swift; sourceTree = "<group>"; };
+		29641881FB36410D08DC9D8F /* StreamDecision.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StreamDecision.swift; sourceTree = "<group>"; };
 		2DF7A746C7684FBEF536C20E /* Measurement.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Measurement.swift; sourceTree = "<group>"; };
 		343AE7635ED1284AA539ABE7 /* MemoTranscriber.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MemoTranscriber.swift; sourceTree = "<group>"; };
 		36EAE18B34D2A333810AB3A2 /* AppSettings.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
@@ -161,6 +163,7 @@
 				DCDEC9D8BB47A87CA6DB9E44 /* KeyboardView.swift */,
 				9350ED38B666BB944C390CFC /* KeyboardViewController.swift */,
 				6FF4FFD85118D67456A53D71 /* WebMicrophone.swift */,
+				29641881FB36410D08DC9D8F /* StreamDecision.swift */,
 			);
 			name = Keyboard;
 			path = Keyboard;
@@ -415,6 +418,7 @@
 				D9EBDAE3BE370B1021BFA168 /* DictionaryTransfer.swift in Sources */,
 				3E6A9F035542663B35BDEB58 /* RecognitionModel.swift in Sources */,
 				2459C9E956F376662F0A63F0 /* TextFormatter.swift in Sources */,
+				9477A2D1FA1DCAFAEA8AB384 /* StreamDecision.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

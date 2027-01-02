@@ -320,6 +320,43 @@ final class KeyboardFlowTests: XCTestCase {
         shot("8-keyboard-speed")
     }
 
+    /// 先読み中の開始、キーボードを閉じてからの再準備と端末内の速度判定の再利用。
+    func testKeyboardPrewarm() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("シミュレータ用")
+        #else
+        for pass in 1...2 {
+            app.launchEnvironment["OILVOICE_TEST_KEYBOARD"] = "1"
+            launchApp()
+            XCTAssertTrue(app.staticTexts["モデル取得済み"].waitForExistence(timeout: 10))
+            app.terminate()
+            let main = openHostKeyboard()
+            waitLabel(main, "話す")
+            if pass == 2 { sleep(3) }
+            XCTAssertFalse(host.staticTexts["recordingTime"].exists)
+            let before = sentences
+            main.tap()
+            waitLabel(main, "入力")
+            sleep(4)
+            main.tap()
+            waitLabel(main, "話す", 40)
+            waitForInsertion(after: before)
+            launchApp()
+            app.staticTexts["設定"].firstMatch.tap()
+            app.swipeUp()
+            app.staticTexts["速さの記録"].firstMatch.tap()
+            let first = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '先読み' OR label BEGINSWITH 'モデル'")).firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 5))
+            XCTAssertTrue(first.label.hasPrefix("先読み"), first.label)
+            let details = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '読込'")).firstMatch
+            XCTAssertTrue(details.waitForExistence(timeout: 5))
+            print("prewarm", pass, first.label, details.label)
+            if pass == 2 { XCTAssertTrue(details.label.contains("保存した判定を使用"), details.label) }
+            shot("24-prewarm-\(pass)")
+        }
+        #endif
+    }
+
     func testManualInput() throws {
         #if !targetEnvironment(simulator)
         throw XCTSkip("シミュレータ用")

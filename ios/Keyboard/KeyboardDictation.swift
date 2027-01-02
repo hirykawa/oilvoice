@@ -15,7 +15,8 @@ final class KeyboardDictation {
     private let updates = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
     private var worker: Task<Void, Never>?
     private static var previous: Task<Void, Never>?
-    private static var cache: (model: KeyboardRecognizer, expires: TimeInterval)?
+    private static var warmup: Task<Void, Never>?
+    private static var cache: (model: KeyboardRecognizer, expires: TimeInterval, prewarmed: Bool)?
     private static var expiry: Task<Void, Never>?
     private static var cacheGeneration = 0
     private static var version: String?
@@ -23,15 +24,51 @@ final class KeyboardDictation {
 
     static func releaseModel() {
         cacheGeneration += 1
+        warmup?.cancel()
+        warmup = nil
         expiry?.cancel()
         expiry = nil
         cache = nil
     }
 
-    private static func reuseBriefly(_ model: KeyboardRecognizer) {
-        cache = (model, now + 30)
+    private static func checkVersion() {
+        let current = Link.defaults?.string(forKey: Link.modelVersionKey)
+        if version != current {
+            releaseModel()
+            version = current
+        }
+        if let cache, cache.expires <= now { releaseModel() }
+    }
+
+    // 準備と認識を同じ待ち行列に並べる。「話す」が先に押されても二重にロードしない。
+    // 画面を離れた後に完了した処理は、モデルを再び保持できない。
+    static func prewarm() {
+        checkVersion()
+        guard warmup == nil, cache == nil, let url = Link.keyboardModel,
+              FileManager.default.fileExists(atPath: url.appendingPathComponent("encoder.mlmodelc").path)
+        else { return }
+        let generation = cacheGeneration
+        let preceding = previous
+        let task = Task(priority: .userInitiated) {
+            defer { if generation == cacheGeneration { warmup = nil } }
+            await preceding?.value
+            guard !Task.isCancelled, generation == cacheGeneration, cache == nil else { return }
+            // 先読み失敗時は「話す」で通常の読み込みを再試行する。
+            guard let model = try? await KeyboardRecognizer.load(url, version: version),
+                  !Task.isCancelled, generation == cacheGeneration,
+                  version == Link.defaults?.string(forKey: Link.modelVersionKey) else { return }
+            reuseBriefly(model, prewarmed: true)
+        }
+        warmup = task
+        previous = task
+    }
+
+    private static func reuseBriefly(_ model: KeyboardRecognizer, prewarmed: Bool = false) {
+        expiry?.cancel()
+        cache = (model, now + 30, prewarmed)
         expiry = Task {
             do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            guard !Task.isCancelled else { return }
             releaseModel()
         }
     }
@@ -60,8 +97,7 @@ final class KeyboardDictation {
             end(error: "登録した声を読み込めません。本体の設定でフォーカスモードを確認してください。")
             return
         }
-        // 「話す」を押した時点でマイクとモデルを並行して準備する。
-        // 直前にキャンセルした推論が残っていれば、同じモデルを同時利用しないよう待つ。
+        // 先読み中でもマイクはすぐに開始し、届いた音声を保持する。
         requestedAt = Self.now
         let previous = Self.previous
         worker = Task { [weak self] in
@@ -127,23 +163,25 @@ final class KeyboardDictation {
     }
 
     private func recognize(_ url: URL) async {
-        let current = Link.defaults?.string(forKey: Link.modelVersionKey)
-        if Self.version != current {
-            Self.releaseModel()
-            Self.version = current
-        }
+        Self.checkVersion()
         let generation = Self.cacheGeneration
-        if let cached = Self.cache, cached.expires <= Self.now { Self.cache = nil }
         let cached = Self.cache
         Self.cache = nil
         Self.expiry?.cancel()
         do {
             let model: KeyboardRecognizer
             if let cached {
-                speed.reused = true
+                speed.prewarmed = cached.prewarmed
+                speed.reused = !cached.prewarmed
                 model = cached.model
             } else {
-                model = try await KeyboardRecognizer.load(url)
+                model = try await KeyboardRecognizer.load(url, version: Self.version)
+            }
+            if !speed.reused {
+                speed.modelRead = model.readTime
+                speed.encoderPreparation = model.prepareTime
+                speed.speedProbe = model.probeTime
+                speed.savedDecision = model.savedDecision
             }
             speed.streaming = model.method == .stream
             speed.load = Self.now - requestedAt
@@ -222,29 +260,49 @@ private struct KeyboardRecognizer {
     // stream_fast に必要な最小の右文脈。既定の 8 フレームから 4 に短縮する。
     private static let right = 4
 
-    static func load(_ url: URL) async throws -> Self {
-        let model = try await HaasTranscriber.load(directory: url, computeUnits: .cpuAndNeuralEngine)
+    let readTime: Double
+    let prepareTime: Double
+    let probeTime: Double?
+    let savedDecision: Bool
+
+    static func load(_ url: URL, version: String?) async throws -> Self {
         try Task.checkCancellation()
-        // モデルを解放した後も、遅かった時刻だけを保存して二重の準備を避ける。
-        let key = "haasStreamSlowAt"
-        let last = UserDefaults.standard.object(forKey: key) as? Date
-        let recentlySlow = last.map { (0..<600).contains(-$0.timeIntervalSinceNow) } ?? false
-        if !recentlySlow {
+        let configuration = StreamDecision.configuration(folder: Link.modelFolder, version: version, right: right)
+        let saved = StreamDecision.read(for: configuration)
+        let clock = ProcessInfo.processInfo
+        let start = clock.systemUptime
+        let model = try await HaasTranscriber.load(directory: url, computeUnits: .cpuAndNeuralEngine)
+        let loaded = clock.systemUptime
+        try Task.checkCancellation()
+        var probeTime: Double?
+        func ready(_ method: LiveMethod) -> Self {
+            Self(asr: model, method: method, readTime: loaded - start,
+                 prepareTime: clock.systemUptime - loaded - (probeTime ?? 0),
+                 probeTime: probeTime, savedDecision: saved != nil)
+        }
+
+        // 前回の判定に対応する関数だけを準備し、同じモデルでの無音推論を省く。
+        if saved != false {
             do {
                 try await model.prepare(streaming: true, right: right)
-                if try await keepsUp(model) {
-                    return Self(asr: model, method: .stream)
-                }
-                UserDefaults.standard.set(Date(), forKey: key)
+                try Task.checkCancellation()
+                if saved == true { return ready(.stream) }
+                let beforeProbe = clock.systemUptime
+                let fast = try await keepsUp(model)
+                probeTime = clock.systemUptime - beforeProbe
+                try Task.checkCancellation()
+                StreamDecision(configuration: configuration, streaming: fast).save()
+                if fast { return ready(.stream) }
             } catch {
-                // ストリーミングの初期化ができない場合も区間認識を使える。
+                // ストリーミングの初期化エラーを速度の判定として保存しない。
                 try Task.checkCancellation()
             }
             model.releaseEncoder(windows: false, streaming: true)
         }
         try Task.checkCancellation()
         try await model.prepare(windows: [512])
-        return Self(asr: model, method: .draft)
+        try Task.checkCancellation()
+        return ready(.draft)
     }
 
     private static func keepsUp(_ model: HaasTranscriber) async throws -> Bool {
