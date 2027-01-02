@@ -6,13 +6,100 @@ struct KeyboardView: View {
     private var s: DictationState { model.state }
     private var listening: Bool { s.phase == .listening }
 
+    @State private var typing = false
+    @State private var layout = Layout.kana
+    @State private var alternate = false
+    @State private var guide = false
+    private var manual: Bool { typing || !model.hasFullAccess }
+
+    private enum Layout: String, CaseIterable {
+        case kana = "かな", english = "ABC", number = "123"
+
+        func rows(_ alternate: Bool) -> [String] {
+            switch self {
+            case .kana:
+                return alternate
+                    ? ["がぎぐげござじずぜぞ", "だぢづでどばびぶべぼ", "ぱぴぷぺぽぁぃぅぇぉ", "ゃゅょっゎゔー！？"]
+                    : ["あいうえおかきくけこ", "さしすせそたちつてと", "なにぬねのはひふへほ", "まみむめもやゆよー", "らりるれろわをんっ"]
+            case .english:
+                let rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+                return alternate ? rows.map { $0.uppercased() } : rows
+            case .number:
+                return ["1234567890", "-/:;()¥&@「", ".,?!'」#%+=", "_~*[]{}<>|"]
+            }
+        }
+    }
+
     var body: some View {
-        VStack(spacing: 8) {
-            transcript
-            talkRow
+        VStack(spacing: 5) {
+            if manual {
+                manualKeys
+            } else {
+                transcript
+                if listening {
+                    let left = max(0, KeyboardDictation.limitSeconds - s.seconds)
+                    Text(String(format: "録音中　残り %d:%02d", left / 60, left % 60))
+                        .font(.footnote.monospacedDigit()).foregroundStyle(left <= 30 ? Color.red : Color.secondary)
+                        .accessibilityIdentifier("recordingTime")
+                }
+                talkRow
+            }
             keyRow
         }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .onDisappear { typing = false; guide = false; alternate = false }
         .padding(.horizontal, 6).padding(.top, 8).padding(.bottom, 6)
+    }
+
+    // 手入力は共有領域やマイクに触れず、押した文字だけを入力先に渡す。
+    @ViewBuilder private var manualKeys: some View {
+        HStack(spacing: 4) {
+            ForEach(Layout.allCases, id: \.self) { choice in
+                Button {
+                    layout = choice
+                    alternate = false
+                    guide = false
+                } label: {
+                    Text(choice.rawValue).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(layout == choice && !guide ? Theme.amber : KeyStyle.fill,
+                                    in: .rect(cornerRadius: 7))
+                        .foregroundStyle(layout == choice && !guide ? Theme.ink : Color.primary)
+                }
+                .buttonStyle(.plain)
+            }
+            if layout != .number {
+                Button { alternate.toggle(); guide = false } label: {
+                    Text(layout == .kana ? (alternate ? "清音" : "濁・小") : (alternate ? "abc" : "⇧"))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }.buttonStyle(KeyStyle())
+            }
+            Button {
+                if model.hasFullAccess { typing = false; guide = false }
+                else { guide.toggle() }
+            } label: {
+                Label("音声入力", systemImage: "mic.fill").labelStyle(.iconOnly)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }.buttonStyle(KeyStyle()).accessibilityIdentifier("voiceMode")
+        }
+        .font(.subheadline.weight(.medium)).frame(height: 32)
+        if guide && !model.hasFullAccess {
+            ScrollView {
+                Text("手入力には許可は不要です。音声入力を使う場合は、OilVoice 本体の案内に沿ってモデルを取得し、マイクとキーボードのフルアクセスを許可してください。")
+                    .font(.callout).padding(8)
+                Button("手入力に戻る") { guide = false }
+            }
+        } else {
+            ForEach(layout.rows(alternate), id: \.self) { row in
+                HStack(spacing: 3) {
+                    ForEach(Array(row), id: \.self) { c in
+                        Button { model.type(String(c)) } label: {
+                            Text(String(c)).font(.body).minimumScaleFactor(0.7)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }.buttonStyle(KeyStyle())
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - 話した文字
@@ -34,13 +121,12 @@ struct KeyboardView: View {
 
     private var message: Text {
         let hint: (String) -> Text = { Text($0).foregroundStyle(.secondary) }
-        if !model.hasFullAccess { return hint("設定 › 一般 › キーボード › OilVoice で「フルアクセスを許可」をオンにしてください。本体とモデルや辞書を共有するために必要です。") }
         if let n = model.notice { return hint(n) }
         switch s.phase {
         case .listening where s.fixed.isEmpty && s.partial.isEmpty: return hint("話してください")
         case .finishing where s.fixed.isEmpty && s.partial.isEmpty: return hint("文字にしています…")
         case .listening, .finishing: return Text("\(Text(s.fixed))\(Text(s.partial).foregroundStyle(.secondary))")
-        case .idle: return hint("キーボード内の Haas（Core ML）で音声入力できます")
+        case .idle: return hint("「話す」で音声入力を開始します。1回最長5分です。")
         }
     }
 
@@ -84,8 +170,13 @@ struct KeyboardView: View {
                 GlobeKey(controller: model.controller).frame(width: 44, height: 44)
                     .background(KeyStyle.fill, in: .rect(cornerRadius: 9))
             }
+            if !manual && !model.starting && s.phase == .idle {
+                Button { typing = true } label: {
+                    Text("かな").frame(width: 48, height: 44)
+                }.buttonStyle(KeyStyle()).accessibilityIdentifier("manualMode")
+            }
             key("、"); key("。")
-            Button { model.type(" ") } label: { Text("空白").frame(maxWidth: .infinity).frame(height: 44) }.buttonStyle(KeyStyle())
+            Button { model.type(" ") } label: { Text("空白").lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity).frame(height: 44) }.buttonStyle(KeyStyle())
             Button { model.delete() } label: { Image(systemName: "delete.left").frame(width: 48, height: 44) }
                 .buttonStyle(KeyStyle()).buttonRepeatBehavior(.enabled).accessibilityLabel("削除")
             Button { model.type("\n") } label: { Image(systemName: "return").frame(width: 56, height: 44) }
@@ -94,7 +185,7 @@ struct KeyboardView: View {
     }
 
     private func key(_ c: String) -> some View {
-        Button { model.type(c) } label: { Text(c).frame(width: 40, height: 44) }.buttonStyle(KeyStyle())
+        Button { model.type(c) } label: { Text(c).frame(width: 33, height: 44) }.buttonStyle(KeyStyle())
     }
 }
 

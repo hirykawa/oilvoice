@@ -2,36 +2,55 @@ import AVFoundation
 import SwiftUI
 
 struct HomeView: View {
-    @ObservedObject private var models = ModelManager.shared
+    @ObservedObject private var models = ModelLibrary.shared
     @ObservedObject private var settings = AppSettings.shared
     @Environment(\.scenePhase) private var scenePhase
-    @State private var setup = SetupStatus()
+    @State private var microphone = AVAudioApplication.shared.recordPermission
+    @State private var confirmed = Link.defaults?.bool(forKey: Link.fullAccessKey) ?? false
+    @State private var showGuide = false
     @State private var trial = ""
+    @State private var memo: MemoRequest?
+    @State private var busyNotice = false
 
-    private var modelReady: Bool { models.isReady }
+    private var needsGuide: Bool { !confirmed || microphone != .granted }
 
     var body: some View {
         NavigationStack {
             List {
-                if modelReady {
-                    Section {
-                        HStack(spacing: 14) {
-                            Waveform(level: 0.85).frame(width: 30, height: 28)
-                                .padding(10).background(Theme.amber.gradient, in: .rect(cornerRadius: 12))
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Haas（Core ML）").font(.headline)
-                                Text("モデル取得済み").font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-                if !(modelReady && setup.complete) { setupSection }
                 Section {
-                    TextField("ここをタップして、キーボードを試す", text: $trial, axis: .vertical)
-                        .lineLimit(3...8)
+                    if models.installed && !models.busy {
+                        Label("モデル取得済み", systemImage: "checkmark.circle.fill")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    } else if !models.installed {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("話した日本語を文字に", systemImage: "waveform")
+                                .font(.title2.bold())
+                            Text("キーボードでの音声入力と、録音ファイルの文字起こしができます。音声はこのiPhoneで処理します。")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }.fixedSize(horizontal: false, vertical: true)
+                    }
+                    ModelDownload()
+                }
+                Section {
+                    Button { memo = MemoRequest() } label: {
+                        Label("ボイスメモを文字起こし", systemImage: "waveform.badge.magnifyingglass")
+                            .foregroundStyle(.primary)
+                    }
+                    .accessibilityIdentifier("openMemo")
+                } footer: {
+                    Text("録音ファイルの文字起こしには、マイクもキーボードの設定も不要です。")
+                }
+                Section {
+                    if needsGuide {
+                        setupSteps
+                    } else {
+                        DisclosureGroup("キーボードの設定方法", isExpanded: $showGuide) { setupSteps }
+                    }
+                    TextField("ここをタップして試す", text: $trial, axis: .vertical)
+                        .lineLimit(2...8)
                         .accessibilityIdentifier("trial")
-                } header: { Text("試す") } footer: {
-                    Text("🌐 を長押しして OilVoice を選び、「話す」を押します。話し終えたら「入力」を押してください。ほかのアプリでも同じ手順で使えます。")
+                } header: { Text("キーボードで入力") } footer: {
+                    Text("地球儀キーを長押しして OilVoice を選びます。音声入力では「話す」を押し、話し終えたら「入力」を押してください。")
                 }
                 Section {
                     NavigationLink { DictionaryView() } label: { row("辞書", "character.book.closed", "\(settings.dictionary.count) 語") }
@@ -40,9 +59,28 @@ struct HomeView: View {
             }
             .navigationTitle("OilVoice")
         }
+        .sheet(item: Binding(get: { memo }, set: { next in
+            if next == nil { memo?.close() }
+            memo = next
+        })) { request in
+            MemoView(request: request)
+                .alert("先に開いた録音を閉じてから、もう一度共有してください。", isPresented: $busyNotice) {}
+        }
+        .onOpenURL { url in
+            guard url.isFileURL else { return }
+            if let memo {
+                if url == memo.url { return }
+                if memo.url == nil { memo.select(url); return }
+                MemoRequest(url: url).close()
+                busyNotice = true
+                return
+            }
+            memo = MemoRequest(url: url)
+        }
         .onChange(of: scenePhase, initial: true) { _, p in
             if p == .active {
-                setup = SetupStatus()
+                microphone = AVAudioApplication.shared.recordPermission
+                confirmed = Link.defaults?.bool(forKey: Link.fullAccessKey) ?? false
                 DictionarySync.shared.refresh()
             }
         }
@@ -54,82 +92,28 @@ struct HomeView: View {
 
     // MARK: - 準備
 
-    private var setupSection: some View {
-        Section("使う準備") {
-            if !modelReady {
-                SetupRow(done: false, title: "Haas（Core ML）をダウンロード", detail: modelDetail) {
-                    if case .downloading(_, let p) = models.state { ProgressView(value: p).frame(width: 60) }
-                    else if case .verifying = models.state { ProgressView() }
-                    else { Button("取得", action: download) }
-                }
+    @ViewBuilder private var setupSteps: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("1. キーボードを追加").font(.headline)
+            Text("設定の「キーボード」で OilVoice をオンにします。手入力はこれだけで使えます。")
+            Text("2. 音声入力を使う場合").font(.headline)
+            Text("マイクと「フルアクセスを許可」をオンにします。フルアクセスはモデル・辞書・声紋・設定の共有と、処理時間の記録に使います。音声や入力内容を開発者には送りません。")
+            if microphone != .granted {
+                Button(microphone == .denied ? "マイクの設定を開く" : "マイクを許可") {
+                    if microphone == .denied { openSettings(); return }
+                    Task {
+                        _ = await AVAudioApplication.requestRecordPermission()
+                        microphone = AVAudioApplication.shared.recordPermission
+                    }
+                }.buttonStyle(.bordered)
             }
-            SetupRow(done: setup.microphone == .granted, title: "マイクを許可",
-                     detail: "音声は iPhone の中だけで処理し、残しません") {
-                Button("許可") {
-                    if setup.microphone == .denied { openSettings(); return }
-                    Task { _ = await AVAudioApplication.requestRecordPermission(); setup = SetupStatus() }
-                }
-            }
-            SetupRow(done: setup.keyboard, title: "キーボードを追加",
-                     detail: "設定 › キーボード で OilVoice をオンにする") { Button("設定", action: openSettings) }
-            SetupRow(done: setup.fullAccess, title: "フルアクセスを許可",
-                     detail: setup.keyboard ? "オンにしたあと、下の「試す」で一度 OilVoice に切り替えると確認できます"
-                                            : "同じ画面でオンにする。モデルや辞書を共有するために必要です") {
-                Button("設定", action: openSettings)
-            }
+            Button("キーボード設定を開く", action: openSettings).buttonStyle(.bordered)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .font(.subheadline)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var modelDetail: String {
-        switch models.state {
-        case .downloading(let what, let p): return "\(what) \(Int(p * 100))%（この画面のまま待ってください）"
-        case .verifying: return "確認しています…"
-        case .failed(let m): return m
-        default: return "約 0.67 GB。Wi-Fi をおすすめします"
-        }
-    }
-
-    private func download() {
-        UIApplication.shared.isIdleTimerDisabled = true
-        Task {
-            do {
-                try await models.ensure()
-            } catch { await MainActor.run { models.state = .failed(error.localizedDescription) } }
-            UIApplication.shared.isIdleTimerDisabled = false
-        }
-    }
-
-    private func openSettings() { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
-}
-
-/// 使う準備がどこまでできているか
-struct SetupStatus {
-    let microphone = AVAudioApplication.shared.recordPermission
-    /// 追加したキーボードの一覧から調べる
-    let keyboard = (UserDefaults.standard.array(forKey: "AppleKeyboards") as? [String])?.contains(AppInfo.keyboardBundleID) ?? false
-    let fullAccess = Link.defaults?.bool(forKey: Link.fullAccessKey) ?? false
-    var complete: Bool { microphone == .granted && keyboard && fullAccess }
-}
-
-private struct SetupRow<Action: View>: View {
-    let done: Bool
-    let title: String
-    let detail: String
-    @ViewBuilder let action: Action
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                .font(.title3).foregroundStyle(done ? Theme.amber : .secondary)
-                .accessibilityLabel(done ? "済み" : "まだ")
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                if !done { Text(detail).font(.footnote).foregroundStyle(.secondary) }
-            }
-            Spacer(minLength: 4)
-            if !done { action }
-        }
+    private func openSettings() {
+        UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
     }
 }

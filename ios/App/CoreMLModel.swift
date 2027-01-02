@@ -2,7 +2,6 @@ import CoreML
 import Foundation
 
 /// 公式の Core ML 版 Haas-ja-v1.5（int8、Apache-2.0）。固定リビジョンと SHA-256 で確認する。
-/// 話者を追う機能は使わないので、そのためのネットワーク（speaker.mlpackage）は取得しない。
 enum CoreMLModel {
     static let repo = "third-intelligence/Haas-ja-v1.5-CoreML"
     static let revision = "d94a9ea278fe0b23d2e4fcc3c4d5e11d547ee061"
@@ -55,31 +54,140 @@ extension CoreMLModel {
         return isCompiled(in: directory) && files.allSatisfy { $0.path.hasPrefix(package) || exists(in: directory, $0) }
     }
 
-    /// 足りないファイルだけを取得し、この iPhone で使える形にする
-    static func ensure() async throws {
+    private static var staging: URL? {
+        Link.keyboardModel?.deletingLastPathComponent().appendingPathComponent(folder + ".installing")
+    }
+
+    // 現行モデルは取得・検証・コンパイルが完了するまで残す。
+    static func install(report: @escaping @Sendable (String, Double?) -> Void) async throws {
         prepareSharedDirectory()
-        guard let directory = Link.keyboardModel else { throw AppError("キーボードとの共有領域を開けません") }
-        let compiledAlready = isCompiled(in: directory)
-        let models = ModelManager.shared
-        // 小さいファイルから取り、最後に大きな重みを取る
-        for f in files.sorted(by: { $0.size < $1.size }) where !exists(in: directory, f) && !(compiledAlready && f.path.hasPrefix(package)) {
-            try await models.fetch(repo: repo, revision: revision, file: "\(folder)/\(f.path)", sha: f.sha,
-                                   to: directory.appendingPathComponent(f.path), label: "音声認識モデル")
-        }
-        guard !compiledAlready else { return }
-        // 変換した形を、消えないモデルの置き場に置く。元のファイル（約 0.64 GB）はもう使わないので消す
+        guard let target = Link.keyboardModel, let dir = staging else { throw AppError("共有領域を開けません。") }
         let fm = FileManager.default
-        let made = try await MLModel.compileModel(at: directory.appendingPathComponent(package))
-        try fm.moveItem(at: made, to: directory.appendingPathComponent(compiled))
-        try? fm.removeItem(at: directory.appendingPathComponent(package))
+        if fm.fileExists(atPath: dir.path) { try fm.removeItem(at: dir) }
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        let total = Double(files.reduce(Int64(0)) { $0 + $1.size })
+        var done: Int64 = 0
+        for f in files.sorted(by: { $0.size < $1.size }) {
+            try Task.checkCancellation()
+            let offset = done
+            let observer = DownloadProgress { bytes in
+                report("ダウンロード中", min(1, Double(offset + bytes) / total))
+            }
+            let remote = "https://huggingface.co/\(repo)/resolve/\(revision)/\(folder)/\(f.path)"
+            let (tmp, response) = try await URLSession.shared.download(from: URL(string: remote)!, delegate: observer)
+            defer { try? fm.removeItem(at: tmp) }
+            try Task.checkCancellation()
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                throw AppError("モデルを取得できませんでした。通信環境を確認し、もう一度お試しください。")
+            }
+            guard try sha256Hex(of: tmp) == f.sha else { throw AppError("モデルの検証に失敗しました。再取得してください。") }
+            let dest = dir.appendingPathComponent(f.path)
+            try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.moveItem(at: tmp, to: dest)
+            done += f.size
+            report("ダウンロード中", Double(done) / total)
+        }
+        try Task.checkCancellation()
+        report("このiPhone用に変換中", nil)
+        let made = try await MLModel.compileModel(at: dir.appendingPathComponent(package))
+        defer { try? fm.removeItem(at: made) }
+        try Task.checkCancellation()
+        try fm.moveItem(at: made, to: dir.appendingPathComponent(compiled))
+        try fm.removeItem(at: dir.appendingPathComponent(package))
+        try Task.checkCancellation()
+        if fm.fileExists(atPath: target.path) {
+            _ = try fm.replaceItemAt(target, withItemAt: dir)
+        } else {
+            try fm.moveItem(at: dir, to: target)
+        }
+        Link.defaults?.set(UUID().uuidString, forKey: Link.modelVersionKey)
+    }
+
+    static func remove() throws {
+        guard let target = Link.keyboardModel, let staging else { throw AppError("共有領域を開けません。") }
+        let fm = FileManager.default
+        for directory in [staging, legacyDirectory, target] where fm.fileExists(atPath: directory.path) {
+            try fm.removeItem(at: directory)
+        }
+        Link.defaults?.set(UUID().uuidString, forKey: Link.modelVersionKey)
+    }
+
+    static func storage() async -> (speech: Int64, speaker: Int64) {
+        func bytes(_ url: URL?) -> Int64 {
+            guard let url, let list = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+            var sum: Int64 = 0
+            for case let file as URL in list {
+                sum += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            }
+            return sum
+        }
+        return (bytes(Link.keyboardModel) + bytes(staging) + bytes(legacyDirectory), bytes(SpeakerModel.compiled))
     }
 }
 
-extension ModelManager {
-    var isReady: Bool { CoreMLModel.isInstalled }
+private final class DownloadProgress: NSObject, URLSessionDownloadDelegate {
+    let report: @Sendable (Int64) -> Void
+    init(_ report: @escaping @Sendable (Int64) -> Void) { self.report = report }
 
-    func ensure() async throws {
-        try await CoreMLModel.ensure()
-        await MainActor.run { self.state = .ready }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        if totalBytesWritten / 1_000_000 != (totalBytesWritten - didWriteData) / 1_000_000 {
+            report(totalBytesWritten)
+        }
+    }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+}
+
+/// 音声認識用のエンコーダやデコーダは読み込まず、登録専用のネットワークだけを使う。
+enum SpeakerModel {
+    private static let files = [
+        ("Manifest.json", "395a8d90764c2cdd295ed10062abe1e2e4c34d3991db6a55884a19a176651a80"),
+        ("Data/com.apple.CoreML/model.mlmodel", "a7dcf44e354f716258b2173b34988292e579df5144d865e7123b7ba75e202b00"),
+        ("Data/com.apple.CoreML/weights/weight.bin", "13a78a7d6f35498948a22c42b857093723566f12e0dbc90566a7abb5ec9c2fe8"),
+    ]
+    static var compiled: URL {
+        ModelManager.shared.directory.appendingPathComponent("speaker-\(CoreMLModel.revision).mlmodelc")
+    }
+    static var ready: Bool { FileManager.default.fileExists(atPath: compiled.path) }
+
+    static func prepare() async throws {
+        if ready { return }
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let package = dir.appendingPathComponent("speaker.mlpackage")
+        defer { try? fm.removeItem(at: dir) }
+        for (path, hash) in files {
+            try Task.checkCancellation()
+            let remote = "https://huggingface.co/\(CoreMLModel.repo)/resolve/\(CoreMLModel.revision)/\(CoreMLModel.folder)/speaker.mlpackage/\(path)"
+            let (tmp, response) = try await URLSession.shared.download(from: URL(string: remote)!)
+            defer { try? fm.removeItem(at: tmp) }
+            guard (response as? HTTPURLResponse)?.statusCode == 200, try sha256Hex(of: tmp) == hash else {
+                throw AppError("声の登録用モデルを取得できませんでした。通信環境を確認して再試行してください。")
+            }
+            let dest = package.appendingPathComponent(path)
+            try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.moveItem(at: tmp, to: dest)
+        }
+        let model = try await MLModel.compileModel(at: package)
+        defer { try? fm.removeItem(at: model) }
+        try Task.checkCancellation()
+        if !ready { try fm.moveItem(at: model, to: compiled) }
+    }
+
+    static func enroll(_ samples: [Float]) async throws -> [Float] {
+        let config = MLModelConfiguration()
+        config.computeUnits = .cpuAndGPU
+        let model = try await MLModel.load(contentsOf: compiled, configuration: config)
+        try Task.checkCancellation()
+        let input = try MLMultiArray(shape: [1, NSNumber(value: samples.count)], dataType: .float32)
+        input.withUnsafeMutableBufferPointer(ofType: Float.self) { dst, _ in
+            _ = dst.update(fromContentsOf: samples)
+        }
+        let features = try MLDictionaryFeatureProvider(dictionary: ["audio": input])
+        let result = try await model.prediction(from: features)
+        guard let output = result.featureValue(for: "voiceprint")?.multiArrayValue,
+              output.count == 192, output.dataType == .float32 else { throw AppError("声紋を作成できませんでした。") }
+        return (0..<output.count).map { output[$0].floatValue }
     }
 }

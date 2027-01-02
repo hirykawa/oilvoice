@@ -32,7 +32,7 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillAppear(animated)
         model.hasFullAccess = hasFullAccess
         model.needsGlobe = needsInputModeSwitchKey
-        Link.defaults?.set(hasFullAccess, forKey: Link.fullAccessKey)
+        if hasFullAccess { Link.defaults?.set(true, forKey: Link.fullAccessKey) }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -57,6 +57,7 @@ struct DictationState {
     var fixed = ""
     var partial = ""
     var level: Float = 0
+    var seconds = 0
 }
 
 @MainActor
@@ -88,7 +89,7 @@ final class KeyboardModel: ObservableObject {
         document = proxy.documentIdentifier
         local = session
         starting = true
-        notice = "Haas とマイクを準備しています…"
+        notice = "マイクと音声認識を準備しています…"
         session.updated = { [weak self] update in
             guard let self else { return }
             if starting { starting = false; notice = nil }

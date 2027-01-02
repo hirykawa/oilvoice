@@ -1,9 +1,11 @@
 import Foundation
+import HaasCoreML
 
 /// モデル・辞書・設定・計測値の共有先。認識中の文字や録音は渡さない。
 enum Link {
     static let appGroup = Bundle.main.object(forInfoDictionaryKey: "OilVoiceAppGroup") as? String ?? ""
     static let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
+    static let modelVersionKey = "speechModelGeneration"
     static let modelFolder = "Haas-ja-v1.5-int8"
     static var keyboardModel: URL? {
         container?.appendingPathComponent("Models", isDirectory: true)
@@ -24,6 +26,14 @@ struct KeyboardPreferences: Codable {
     var autoSendEnabled: Bool { false }
     var autoSendPhraseList: [String] { [] }
 
+    /// `表記=読み,読み` の行を語彙にする。使えない行があっても、残りは使う
+    var vocabulary: Vocabulary? {
+        let keywords = effectiveDictionary.keywordsString
+        let lines = keywords.split(separator: "\n").map(String.init).filter { (try? Vocabulary.parse([$0])) != nil }
+        guard !lines.isEmpty else { return nil }
+        return try? Vocabulary.parse(lines)
+    }
+
     private static let key = "keyboardPreferences"
     func save() {
         if let data = try? JSONEncoder().encode(self) { Link.defaults?.set(data, forKey: Self.key) }
@@ -43,6 +53,7 @@ struct KeyboardSpeed: Codable {
     var load = 0.0
     var reused = false
     var streaming: Bool?
+    var focused: Bool?
     var firstText: Double?
     var error: String?
 

@@ -2,6 +2,12 @@ import Foundation
 
 /// 認識結果をその場で整える（ローカル・即時）。AI 整形はこの後に任意でかける。
 enum TextFormatter {
+    #if os(iOS)
+    typealias Settings = KeyboardPreferences
+    #else
+    typealias Settings = AppSettings
+    #endif
+
     private static let fillerPattern: NSRegularExpression = {
         // 単独で現れるフィラー（直後の読点ごと消す）
         let fillers = ["えーっと", "えーと", "えっと", "えー+", "ええと", "あのー+", "あの〜", "あー+", "うーん", "うー+", "んー+", "そのー+", "まー+"]
@@ -10,7 +16,7 @@ enum TextFormatter {
     }()
 
     /// 1区間の認識結果を整える
-    static func clean(_ raw: String, settings s: AppSettings) -> String {
+    static func clean(_ raw: String, settings s: Settings) -> String {
         var t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.isEmpty { return t }
         if s.removeFillers {
@@ -53,7 +59,7 @@ enum TextFormatter {
     }
 
     /// 末尾の「送信して」を取り除き、送信するかどうかを返す
-    static func extractSendCommand(_ text: String, settings s: AppSettings) -> (String, Bool) {
+    static func extractSendCommand(_ text: String, settings s: Settings) -> (String, Bool) {
         guard s.autoSendEnabled else { return (text, false) }
         let trimmed = text.trimmingCharacters(in: CharacterSet(charactersIn: " 　\n。、．.！!？?"))
         for phrase in s.autoSendPhraseList {
@@ -66,7 +72,7 @@ enum TextFormatter {
         return (text, false)
     }
 
-    static func finalize(_ text: String, settings s: AppSettings) -> String {
+    static func finalize(_ text: String, settings s: Settings) -> String {
         var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !s.addFinalPeriod {
             // 1文だけのときは末尾の句点を付けない（チャット向け）。複数文なら残す。

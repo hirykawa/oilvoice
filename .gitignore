@@ -50,6 +50,7 @@ private_keys/
 OilVoice-Dictionary-*.json
 oilvoice-dictionary.json
 keyboard-test.wav
+haas-*.voice
 state.json
 *.wav
 *.m4a

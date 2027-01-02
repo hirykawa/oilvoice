@@ -3,11 +3,9 @@
 require "xcodeproj"
 Dir.chdir(__dir__)
 
-# Mac 版のコードのうち、整形と辞書による置換はキーボードだけが使う。
-APP_SOURCES = %w[Common Dictionary DictionarySync DictionaryTransfer ModelManager RecognitionModel]
+# Mac 版のコードのうち、整形と辞書による置換は本体のボイスメモとキーボードで共有する。
+APP_SOURCES = %w[Common Dictionary DictionaryMatcher DictionarySync DictionaryTransfer ModelManager RecognitionModel TextFormatter]
 KEYBOARD_SOURCES = %w[Common Dictionary DictionaryMatcher DictionaryTransfer RecognitionModel TextFormatter]
-
-mac = Xcodeproj::Plist.read_from_path("../Resources/Info.plist")
 
 proj = Xcodeproj::Project.new("OilVoice.xcodeproj")
 config = proj.new_file("Config.xcconfig")
@@ -15,7 +13,6 @@ proj.build_configurations.each do |c|
   c.base_configuration_reference = config
   c.build_settings.merge!(
     "SWIFT_VERSION" => "5.0", "IPHONEOS_DEPLOYMENT_TARGET" => "26.0", "TARGETED_DEVICE_FAMILY" => "1",
-    "MARKETING_VERSION" => mac["CFBundleShortVersionString"], "CURRENT_PROJECT_VERSION" => mac["CFBundleVersion"],
     "CODE_SIGN_STYLE" => "Automatic", "ENABLE_USER_SCRIPT_SANDBOXING" => "YES", "ARCHS" => "arm64",
     "DEVELOPMENT_LANGUAGE" => "ja"
   )
@@ -49,12 +46,14 @@ kbd.add_resources([privacy])
 package = proj.new(Xcodeproj::Project::Object::XCLocalSwiftPackageReference)
 package.relative_path = "../vendor/Haas-ASR/ondevice/coreml/swift"
 proj.root_object.package_references << package
-product = proj.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
-product.product_name = "HaasCoreML"
-kbd.package_product_dependencies << product
-link = proj.new(Xcodeproj::Project::Object::PBXBuildFile)
-link.product_ref = product
-kbd.frameworks_build_phase.files << link
+[app, kbd].each do |target|
+  product = proj.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
+  product.product_name = "HaasCoreML"
+  target.package_product_dependencies << product
+  link = proj.new(Xcodeproj::Project::Object::PBXBuildFile)
+  link.product_ref = product
+  target.frameworks_build_phase.files << link
+end
 
 app.add_dependency(kbd)
 embed = app.new_copy_files_build_phase("Embed App Extensions")

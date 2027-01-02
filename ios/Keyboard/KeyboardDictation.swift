@@ -2,16 +2,15 @@
 import UIKit
 import HaasCoreML
 
-// Mac 版と共通の TextFormatter にキーボードの設定を渡す。
-typealias AppSettings = KeyboardPreferences
-
 /// キーボードでの音声入力 1 回分。重い処理は同時に 1 つだけ動かす。
 @MainActor
 final class KeyboardDictation {
     var updated: ((DictationState) -> Void)?
     var completed: ((String?, String?) -> Void)?
+    static let limitSeconds = 300
     private let microphone = WebMicrophone()
     private let settings = KeyboardPreferences.read()
+    private var voiceprint: [Float]?
     // 認識中に届いた音声はまとめて渡す。通知だけを間引き、音声は捨てない。
     private let updates = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
     private var worker: Task<Void, Never>?
@@ -19,6 +18,7 @@ final class KeyboardDictation {
     private static var cache: (model: KeyboardRecognizer, expires: TimeInterval)?
     private static var expiry: Task<Void, Never>?
     private static var cacheGeneration = 0
+    private static var version: String?
     private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     static func releaseModel() {
@@ -52,7 +52,13 @@ final class KeyboardDictation {
 
     func start(in view: UIView) {
         guard let url = Link.keyboardModel, FileManager.default.fileExists(atPath: url.appendingPathComponent("encoder.mlmodelc").path) else {
-            end(error: "初回のみ本体で Haas（Core ML）を準備してください"); return
+            end(error: "OilVoice のホームで日本語音声認識モデルを取得してください。"); return
+        }
+        do {
+            if let voice = try FocusVoice.read(), voice.enabled { voiceprint = voice.embedding }
+        } catch {
+            end(error: "登録した声を読み込めません。本体の設定でフォーカスモードを確認してください。")
+            return
         }
         // 「話す」を押した時点でマイクとモデルを並行して準備する。
         // 直前にキャンセルした推論が残っていれば、同じモデルを同時利用しないよう待つ。
@@ -75,7 +81,7 @@ final class KeyboardDictation {
         if startedAt == nil {
             startedAt = Self.now
             deadline = Task { [weak self] in
-                do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                do { try await Task.sleep(for: .seconds(Self.limitSeconds)) } catch { return }
                 self?.finish()
             }
         }
@@ -103,7 +109,8 @@ final class KeyboardDictation {
 
     private func publish() {
         updated?(DictationState(phase: finishedAt == nil ? .listening : .finishing,
-                           fixed: fixed, partial: openText, level: level))
+                           fixed: fixed, partial: openText, level: level,
+                           seconds: Int(Self.now - (startedAt ?? Self.now))))
     }
 
     func finish() {
@@ -120,6 +127,11 @@ final class KeyboardDictation {
     }
 
     private func recognize(_ url: URL) async {
+        let current = Link.defaults?.string(forKey: Link.modelVersionKey)
+        if Self.version != current {
+            Self.releaseModel()
+            Self.version = current
+        }
         let generation = Self.cacheGeneration
         if let cached = Self.cache, cached.expires <= Self.now { Self.cache = nil }
         let cached = Self.cache
@@ -140,7 +152,8 @@ final class KeyboardDictation {
                 if generation == Self.cacheGeneration { Self.reuseBriefly(model) }
             }
             guard !ended else { return }
-            let live = try model.session(settings)
+            let live = try model.session(settings, voiceprint: voiceprint)
+            speed.focused = voiceprint != nil
             for await _ in updates.stream {
                 guard !ended else { return }
                 try live.push(samples)
@@ -171,7 +184,7 @@ final class KeyboardDictation {
         } catch {
             if !ended {
                 Self.releaseModel()
-                end(error: "Haas で認識できませんでした")
+                end(error: "音声認識に失敗しました。繰り返す場合は OilVoice の「設定」→「モデル管理」で再取得してください。")
             }
         }
     }
@@ -249,21 +262,15 @@ private struct KeyboardRecognizer {
         return false
     }
 
-    /// `表記=読み,読み` の行を語彙にする。使えない行があっても、残りは使う
-    private static func parse(_ keywords: String) -> Vocabulary? {
-        let lines = keywords.split(separator: "\n").map(String.init).filter { (try? Vocabulary.parse([$0])) != nil }
-        guard !lines.isEmpty else { return nil }
-        return try? Vocabulary.parse(lines)
-    }
-
-    func session(_ settings: KeyboardPreferences) throws -> LiveSession {
+    func session(_ settings: KeyboardPreferences, voiceprint: [Float]?) throws -> LiveSession {
         // ストリーミングでは処理済みの位置に戻らず、息継ぎか 15 秒で区切る。
         let phrases = PhraseConfig(pauseSeconds: 0.4, maxSeconds: method == .stream ? 15 : 4.8,
                                    cutSearchSeconds: method == .stream ? 0 : 1,
                                    minAudioSeconds: 0.3, minSpeechSeconds: 0.1)
         return try LiveSession(transcriber: asr, method: method, right: method == .stream ? Self.right : nil,
                                mode: settings.transcriptMode.rawValue,
-                               vocabulary: Self.parse(settings.effectiveDictionary.keywordsString),
+                               speakerEmbedding: voiceprint,
+                               vocabulary: settings.vocabulary,
                                phrases: phrases, readInterval: method == .stream ? nil : 0.4)
     }
 }

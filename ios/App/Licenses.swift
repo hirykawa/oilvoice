@@ -13,7 +13,7 @@ struct License: Identifiable {
     var id: String { name }
 
     static let models = [
-        License(name: "Haas-ja-v1.5（Core ML 版）", use: "日本語の音声認識（Neural Engine）", license: "Apache License 2.0",
+        License(name: "Haas-ja-v1.5（Core ML 版）", use: "日本語の音声認識・フォーカスモードの声紋作成", license: "Apache License 2.0",
                 copyright: "Third Intelligence, Inc.", url: "https://huggingface.co/third-intelligence/Haas-ja-v1.5-CoreML",
                 file: "Haas-ja-v1.5-Apache-2.0.txt"),
     ]

@@ -30,6 +30,24 @@ if ! xcrun simctl spawn "$SIM" defaults read .GlobalPreferences AppleKeyboards 2
   xcrun simctl bootstatus "$SIM" >/dev/null
 fi
 
+# ボイスメモと同じ M4A ファイルを共有する、シミュレータ専用の小さなアプリ。
+FIXTURE=build/ShareFixture.app
+SHARE_ID=io.github.hirykawa.oilvoiceShareFixture
+mkdir -p "$FIXTURE"
+afconvert -f m4af -d 'aac @48000' -c 2 "$FEED" "$FIXTURE/Memo.m4a"
+python3 - "$FIXTURE/Info.plist" "$SHARE_ID" <<'PY'
+import plistlib, sys
+with open(sys.argv[1], "wb") as f:
+    plistlib.dump(dict(CFBundleName="ShareFixture", CFBundleIdentifier=sys.argv[2],
+                       CFBundleExecutable="ShareFixture", CFBundleShortVersionString="1.0",
+                       CFBundleVersion="1", CFBundlePackageType="APPL", MinimumOSVersion="26.0",
+                       CFBundleSupportedPlatforms=["iPhoneSimulator"], UILaunchScreen={}), f)
+PY
+xcrun --sdk iphonesimulator swiftc -parse-as-library -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+  -target arm64-apple-ios26.0-simulator UITests/ShareFixture/Fixture.swift -o "$FIXTURE/ShareFixture"
+codesign --sign - --force "$FIXTURE"
+xcrun simctl install "$SIM" "$FIXTURE"
+
 # 話した文字が外に出ないように、入力欄だけのページを手元で開く
 python3 -m http.server 8765 --bind 127.0.0.1 --directory UITests/page >/dev/null 2>&1 &
 PAGE=$!
@@ -37,7 +55,8 @@ trap 'kill $PAGE 2>/dev/null' EXIT
 
 rm -rf build/test.xcresult
 rc=0
-TEST_RUNNER_OILVOICE_FEED="$FEED" xcodebuild test-without-building -project OilVoice.xcodeproj -scheme OilVoice \
+TEST_RUNNER_OILVOICE_SHARE_HOST="$SHARE_ID" TEST_RUNNER_OILVOICE_FEED="$FEED" \
+  xcodebuild test-without-building -project OilVoice.xcodeproj -scheme OilVoice \
   -destination "id=$SIM" -derivedDataPath build/dd -resultBundlePath build/test.xcresult "$@" > build/test.log 2>&1 || rc=$?
 grep -E "Test Case|error:|INSERTED|TEST " build/test.log || true
 rm -rf build/shots && xcrun xcresulttool export attachments --path build/test.xcresult --output-path build/shots >/dev/null

@@ -13,7 +13,7 @@ final class AppSettings: ObservableObject {
     @Published var dictionary: [DictionaryEntry]
 
     private init() {
-        removeFillers = d.object(forKey: "removeFillers") as? Bool ?? true
+        removeFillers = d.object(forKey: "removeFillers") as? Bool ?? false
         addFinalPeriod = d.object(forKey: "addFinalPeriod") as? Bool ?? false
         transcriptMode = TranscriptMode(rawValue: d.string(forKey: "transcriptMode") ?? "") ?? .intended
         dictionary = d.data(forKey: "dictionary").flatMap { try? JSONDecoder().decode([DictionaryEntry].self, from: $0) } ?? []
@@ -31,8 +31,11 @@ final class AppSettings: ObservableObject {
         d.set(try? JSONEncoder().encode(dictionary), forKey: "dictionary")
     }
 
-    private func apply() {
-        KeyboardPreferences(effectiveDictionary: dictionary, transcriptMode: transcriptMode, removeFillers: removeFillers,
-                            addFinalPeriod: addFinalPeriod).save()
+    var preferences: KeyboardPreferences {
+        KeyboardPreferences(effectiveDictionary: dictionary, transcriptMode: transcriptMode,
+                            removeFillers: transcriptMode == .intended || removeFillers,
+                            addFinalPeriod: addFinalPeriod)
     }
+
+    private func apply() { preferences.save() }
 }

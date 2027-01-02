@@ -3,9 +3,23 @@
 <plist version="1.0"><dict>
 	<key>ITSAppUsesNonExemptEncryption</key><false/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>話した言葉を文字にするためにマイクを使います。音声は iPhone の中だけで処理されます。</string>
+	<string>キーボードの音声入力と、希望時に自分の声を登録するためにマイクを使います。音声は iPhone 内で処理し、録音は保存しません。</string>
 	<key>OilVoiceAppGroup</key><string>$(OILVOICE_APP_GROUP)</string>
 	<key>UILaunchScreen</key><dict/>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key><string>オーディオ</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Default</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.apple.m4a-audio</string>
+				<string>public.audio</string>
+			</array>
+		</dict>
+	</array>
+	<key>LSSupportsOpeningDocumentsInPlace</key><true/>
 	<key>NSUbiquitousContainers</key>
 	<dict>
 		<key>iCloud.io.github.hirykawa.oilvoice</key>

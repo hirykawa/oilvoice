@@ -2,6 +2,10 @@ import SwiftUI
 
 /// アイコンと同じ、アンバーと墨色
 enum Theme {
+    static let action = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(red: 1, green: 0.75, blue: 0.28, alpha: 1)
+                                           : UIColor(red: 0.53, green: 0.29, blue: 0.015, alpha: 1)
+    })
     static let amber = Color(red: 0.98, green: 0.70, blue: 0.16)
     static let ink = Color(red: 0.086, green: 0.098, blue: 0.122)
 }

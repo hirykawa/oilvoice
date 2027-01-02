@@ -24,7 +24,7 @@ struct OilVoiceApp: App {
     var body: some Scene {
         WindowGroup {
             HomeView()
-                .tint(Theme.amber)
+                .tint(Theme.action)
         }
     }
 }
